@@ -419,11 +419,14 @@ TEST(DungeonClearRelevanceTest, PartyChainOutranksEveryRungThatStopsACrossing)
     EXPECT_GT(DcRel::PartyChain, DcRel::RezParty);
     EXPECT_GT(DcRel::PartyChain, DcRel::Pull);
     EXPECT_GT(DcRel::PartyChain, DcRel::TransitPack);
+    EXPECT_GT(DcRel::PartyChain, DcRel::StayAtCamp);
+    EXPECT_GT(DcRel::PartyChain, DcRel::HazardVacate);
+    // ...and playerbots' encounter positioning: the Naxxramas Gluth actions
+    // ("gluth choose target" / "gluth position") run at 61.
+    EXPECT_GT(DcRel::PartyChain, 61.0f);
 
-    // What must still win: a healer's reposition, the stranded floor and a hazard.
-    EXPECT_GT(DcRel::HealReposition, DcRel::PartyChain);
-    EXPECT_GT(DcRel::StrandedRecovery, DcRel::PartyChain);
-    EXPECT_GT(DcRel::HazardVacate, DcRel::PartyChain);
+    // What must still win: the phantom-combat hatch.
+    EXPECT_GT(DcRel::BreakStuckCombat, DcRel::PartyChain);
 }
 
 TEST(DungeonClearRelevanceTest, HealRepositionAboveLeaderDriversIsRolePartitioned)

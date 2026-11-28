@@ -1763,12 +1763,13 @@ bool DungeonClearEngageActionBase::DriveChainStep(DungeonEvent const& ev, EventS
         st.BeginStep(now);
     }
 
-    // The gather: hold in front of the step until the followers are here too,
-    // so the hop after it is taken together. The step clock and the watchdog
-    // start when the gather opens, not while we wait.
-    if (DcChainGather::HoldsBefore(ev, prog.stepIndex) && !st.gatherOpenMs)
+    // A gather: hold in front of the step until the followers are here too, so
+    // what follows is taken together. The step clock and the watchdog start when
+    // the gather opens, not while we wait.
+    int32 const gather = DcChainGather::GatherAt(ev, prog.stepIndex);
+    if (gather != DcChainGather::NONE && st.gathersPassed <= static_cast<uint32>(gather))
     {
-        if (!DcPartyWideChain::LeaderGatherOpen(bot, ev, st, now))
+        if (!DcPartyWideChain::LeaderGatherOpen(bot, ev, gather, st, now))
         {
             DcMovement::StopBot(bot, DcMovement::Stop::Hold);
             SetPhase(context, "objective");

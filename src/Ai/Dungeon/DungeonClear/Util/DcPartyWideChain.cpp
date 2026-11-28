@@ -382,23 +382,25 @@ bool DcPartyWideChain::DriveFollower(Player* bot, PlayerbotAI* botAI, AiObjectCo
         return false;
     }
 
-    // The gather: wait here for the rest of the chain (the leader opens it).
-    if (DcChainGather::HoldsBefore(ev, st.stepIndex) && !st.gatherOpenMs)
+    // A gather: wait here for the rest of the chain (the leader opens it).
+    int32 const g = DcChainGather::GatherAt(ev, st.stepIndex);
+    if (g != DcChainGather::NONE && st.gathersPassed <= static_cast<uint32>(g))
     {
         if (!st.gatherArrivedMs)
             st.gatherArrivedMs = now;
         DcChainState const* ls = StateOf(leader);
-        bool const leaderOpened = ls && ls->eventId == ev.id && ls->gatherOpenMs;
+        bool const leaderOpened = ls && ls->eventId == ev.id && ls->gathersPassed > static_cast<uint32>(g);
         if (!DcChainGather::FollowerMayGo(leaderOpened, now - st.gatherArrivedMs, StragglerMs(ev)))
         {
             DcMovement::StopBot(bot, DcMovement::Stop::Hold);
             return true;
         }
-        st.gatherOpenMs = now;
-        st.BeginStep(now);
-        LOG_DEBUG("playerbots.dungeonclear", "[DC:{}] chain '{}': through the gather at step {} after {}s{}",
-                  bot->GetName(), ev.name, st.stepIndex, (now - st.gatherArrivedMs) / 1000,
+        LOG_DEBUG("playerbots.dungeonclear", "[DC:{}] chain '{}': through gather {} at step {} after {}s{}",
+                  bot->GetName(), ev.name, g + 1, st.stepIndex, (now - st.gatherArrivedMs) / 1000,
                   leaderOpened ? "" : " (the leader never opened it)");
+        st.gathersPassed = static_cast<uint32>(g) + 1;
+        st.gatherArrivedMs = 0;
+        st.BeginStep(now);
     }
 
     EventStep const& step = ev.steps[st.stepIndex];
@@ -466,9 +468,10 @@ bool DcPartyWideChain::IsMidChain(Player* bot)
            DcLeaderSignal::FindLeaderTank(bot) != bot;
 }
 
-bool DcPartyWideChain::LeaderGatherOpen(Player* leader, DungeonEvent const& ev, DcChainState& st, uint32 nowMs)
+bool DcPartyWideChain::LeaderGatherOpen(Player* leader, DungeonEvent const& ev, int32 g, DcChainState& st,
+                                        uint32 nowMs)
 {
-    if (st.gatherOpenMs)
+    if (g == DcChainGather::NONE || st.gathersPassed > static_cast<uint32>(g))
         return true;
     if (!st.gatherArrivedMs)
         st.gatherArrivedMs = nowMs;
@@ -480,15 +483,16 @@ bool DcPartyWideChain::LeaderGatherOpen(Player* leader, DungeonEvent const& ev, 
             continue;
         ++alive;
         DcChainState const* fs = StateOf(f);
-        if (fs && fs->eventId == ev.id && DcChainGather::IsWaiting(ev, fs->stepIndex, fs->done))
+        if (fs && fs->eventId == ev.id && DcChainGather::IsWaiting(ev, g, fs->stepIndex, fs->done))
             ++waiting;
     }
     uint32 const waited = nowMs - st.gatherArrivedMs;
     if (!DcChainGather::LeaderMayOpen(waiting, alive, waited, StragglerMs(ev)))
         return false;
-    st.gatherOpenMs = nowMs;
-    LOG_INFO("playerbots.dungeonclear", "[DC:{}] chain '{}': gather open after {}s — {} of {} follower(s) here",
-             leader->GetName(), ev.name, waited / 1000, waiting, alive);
+    st.gathersPassed = static_cast<uint32>(g) + 1;
+    st.gatherArrivedMs = 0;
+    LOG_INFO("playerbots.dungeonclear", "[DC:{}] chain '{}': gather {} open after {}s — {} of {} follower(s) here",
+             leader->GetName(), ev.name, g + 1, waited / 1000, waiting, alive);
     return true;
 }
 

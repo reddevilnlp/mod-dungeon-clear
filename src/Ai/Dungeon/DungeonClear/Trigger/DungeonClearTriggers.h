@@ -200,11 +200,11 @@ public:
 };
 
 // Fires on a follower part-way through a PARTY-WIDE chain
-// (DcPartyWideChain::IsMidChain) that is not itself fighting. Follow-tank stands
-// down for every real fight in the party, and the follower rungs above it (assist
-// camp, hold at camp) pile the bot into one, but a bot on a one-way crossing (a
-// tunnel, a stone chain) can neither reach that fight nor help it from where it
-// stands: it can only finish the crossing. Both engines. See
+// (DcPartyWideChain::IsMidChain). Follow-tank stands down for every real fight
+// in the party, and the follower rungs and encounter strategies above it pile the
+// bot into one, but a bot on a one-way crossing (a tunnel, a stone chain) can
+// neither reach that fight nor help it from where it stands: it can only finish
+// the crossing. Both engines. See DcRel::PartyChain and
 // DungeonClearPartyChainAction.
 class DungeonClearPartyChainTrigger : public Trigger
 {

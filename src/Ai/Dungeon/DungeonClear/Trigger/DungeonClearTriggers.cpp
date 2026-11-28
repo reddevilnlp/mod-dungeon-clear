@@ -1078,10 +1078,10 @@ bool DungeonClearDoorReopenedTrigger::IsActive()
 
 bool DungeonClearPartyChainTrigger::IsActive()
 {
-    // Cheapest first: the chain record is a value read; IsEngaged reads only
-    // this bot's victim and attackers. A bot that is itself fighting is left to
-    // its rotation like any other member.
-    return bot && bot->IsAlive() && DcPartyWideChain::IsMidChain(bot) && !DcCombatFlag::IsEngaged(bot);
+    // Not gated on the bot's own engagement: a bot in the tunnel that picks the
+    // boss as its target is "engaged" (DC_ENGAGEMENT_RADIUS is 100yd) and still
+    // cannot reach it any way but across.
+    return bot && bot->IsAlive() && DcPartyWideChain::IsMidChain(bot);
 }
 
 bool DungeonClearFollowTankTrigger::IsActive()

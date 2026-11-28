@@ -50,15 +50,20 @@ namespace DcRel
     inline constexpr float StrandedRecovery = 42.0f; // leader: rescue a stuck member
     inline constexpr float HealReposition  = 41.0f;  // healer-only; both engines (see note below)
 
-    // Every follower part-way through a PARTY-WIDE chain and not itself
-    // fighting: keep driving the crossing. Both engines. 38 clears what would
-    // otherwise stop or turn it the moment anyone else fights: the follower rungs
-    // (assist camp 29 / its combat copy 35, hold at camp 28, follow-tank 25),
-    // RezParty (31.5), the pull (35) and the transit pack (36). It stays under
-    // HealReposition (41), StrandedRecovery (42, which skips mid-chain bots
-    // anyway) and HazardVacate (55): standing in something that hurts still wins.
+    // Every follower part-way through a PARTY-WIDE chain: keep driving the
+    // crossing. Both engines. A bot on a one-way crossing can do nothing for any
+    // fight until it is across, so this outranks every rung that would stop or
+    // turn it when a fight starts: the follower rungs (assist camp 29 / 35, hold
+    // at camp 28, follow-tank 25), the camp pin (60), and the raid strategies'
+    // encounter positioning. Live on Naxxramas 40: the moment one bot landed in
+    // Gluth's room, playerbots' "gluth choose target" / "gluth position" (61)
+    // took every bot still in the Toxic Tunnel. 38 lost to them. It also
+    // outranks HazardVacate (55): an authored crossing is the way out of
+    // whatever is under it. It stays under the phantom-combat hatch (65), and
+    // stock "avoid aoe" (90) still wins. The map-partitioned Hakkar / Razorgore
+    // / chess / Oculus rungs below it never share a map with a party-wide chain.
     // See DungeonClearPartyChainTrigger.
-    inline constexpr float PartyChain      = 38.0f;
+    inline constexpr float PartyChain      = 64.75f;
 
     // ===== non-combat leader driving ladder =====
     // BLACKWING LAIR ONLY, every member but the leader: hold the pack inside one

@@ -355,49 +355,60 @@ TEST(DcNaxxramasTest, ToxicTunnelReleasesTheRaidQuickly)
     EXPECT_LT(39u * DcPartyWideChain::SpacingMs(*ev), DcPartyWideChain::StragglerMs(*ev) - 45000u);
 }
 
-// The whole raid waits at the tunnel entrance, out of the gas, and walks the
-// pipe and drops together. The point it waits at is the end of the step before
-// the gather; the pipe (entrance to lip) comes after it.
-TEST(DcNaxxramasTest, ToxicTunnelGathersAtTheEntranceOutOfTheGas)
+// The raid gathers twice. First at the tunnel entrance, out of the gas, then on
+// the lip, in front of the glide, for the spread the 119yd pipe opens by run
+// speed, so the whole raid drops together. A gather's waiting point is the end
+// of the step before it.
+TEST(DcNaxxramasTest, ToxicTunnelGathersAtTheEntranceAndOnTheLip)
 {
     DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kToxicTunnelEvent);
     ASSERT_NE(ev, nullptr);
-    ASSERT_TRUE(ev->chainGatherStep.has_value());
-    uint32 const g = *ev->chainGatherStep;
+    ASSERT_EQ(ev->chainGatherSteps.size(), 2u);
+    uint32 const entrance = ev->chainGatherSteps[0];
+    uint32 const lip = ev->chainGatherSteps[1];
     size_t const n = ev->steps.size();
-    ASSERT_GT(g, 0u);
-    ASSERT_LT(g, n - 2) << "the gather must come before the pipe, not on the lip";
     for (uint32 i = 0; i < n; ++i)
-        EXPECT_EQ(DcChainGather::HoldsBefore(*ev, i), i == g) << "step " << i;
+        EXPECT_EQ(DcChainGather::HoldsBefore(*ev, i), i == entrance || i == lip) << "step " << i;
 
-    // Waiting point: clear of every gas emitter (the lip is 7.6yd from one).
-    G3D::Vector3 const wait = End(ev->steps[g - 1]);
+    // The first waits at the tunnel entrance, clear of every gas emitter.
+    ASSERT_GT(entrance, 0u);
+    G3D::Vector3 const atEntrance = End(ev->steps[entrance - 1]);
+    EXPECT_LT(std::hypot(atEntrance.x - 3168.28f, atEntrance.y + 3277.44f), 1.0f);
     for (auto const& e : kGasEmitters)
-        EXPECT_GT((wait - G3D::Vector3(e[0], e[1], e[2])).length(), 15.0f)
+        EXPECT_GT((atEntrance - G3D::Vector3(e[0], e[1], e[2])).length(), 15.0f)
             << "the raid would wait in the gas of (" << e[0] << ", " << e[1] << ")";
-    // ...and it is the tunnel entrance: every step after it to the lip is the pipe.
-    EXPECT_LT(std::hypot(wait.x - 3168.28f, wait.y + 3277.44f), 1.0f);
+
+    // The second is in front of the glide, so every bot leaves the lip at once.
+    EXPECT_EQ(lip, n - 2);
+    EXPECT_EQ(ev->steps[lip].kind, EventStepKind::RawPath);
 }
 
 TEST(DcPartyWideChainTest, GatherMarksTheNextStep)
 {
     DungeonEvent const none = EventBuilder(kMap, 99, "t").MoveTo(1, 2, 3).Jump(4, 5, 6).Build();
-    EXPECT_FALSE(none.chainGatherStep.has_value());
+    EXPECT_TRUE(none.chainGatherSteps.empty());
     EXPECT_FALSE(DcChainGather::HoldsBefore(none, 0));
     EXPECT_FALSE(DcChainGather::HoldsBefore(none, 1));
+    EXPECT_EQ(DcChainGather::GatherAt(none, 1), DcChainGather::NONE);
 
-    DungeonEvent const ev = EventBuilder(kMap, 99, "t").MoveTo(1, 2, 3).Gather().Jump(4, 5, 6).Build();
-    ASSERT_TRUE(ev.chainGatherStep.has_value());
-    EXPECT_EQ(*ev.chainGatherStep, 1u);
-    EXPECT_FALSE(DcChainGather::HoldsBefore(ev, 0));
-    EXPECT_TRUE(DcChainGather::HoldsBefore(ev, 1));
+    DungeonEvent const ev =
+        EventBuilder(kMap, 99, "t").MoveTo(1, 2, 3).Gather().MoveTo(2, 3, 4).Gather().Jump(4, 5, 6).Build();
+    ASSERT_EQ(ev.chainGatherSteps.size(), 2u);
+    EXPECT_EQ(ev.chainGatherSteps[0], 1u);
+    EXPECT_EQ(ev.chainGatherSteps[1], 2u);
+    EXPECT_EQ(DcChainGather::GatherAt(ev, 0), DcChainGather::NONE);
+    EXPECT_EQ(DcChainGather::GatherAt(ev, 1), 0);
+    EXPECT_EQ(DcChainGather::GatherAt(ev, 2), 1);
 
-    // Waiting = at (or past) the gather step, or done with the chain (a bot
+    // Waiting at gather g = at (or past) its step, or done with the chain (a bot
     // handed to the straggler net is not waited for).
-    EXPECT_FALSE(DcChainGather::IsWaiting(ev, 0, false));
-    EXPECT_TRUE(DcChainGather::IsWaiting(ev, 1, false));
-    EXPECT_TRUE(DcChainGather::IsWaiting(ev, 2, false));
-    EXPECT_TRUE(DcChainGather::IsWaiting(ev, 0, true));
+    EXPECT_FALSE(DcChainGather::IsWaiting(ev, 0, 0, false));
+    EXPECT_TRUE(DcChainGather::IsWaiting(ev, 0, 1, false));
+    EXPECT_TRUE(DcChainGather::IsWaiting(ev, 0, 2, false));
+    EXPECT_FALSE(DcChainGather::IsWaiting(ev, 1, 1, false)) << "at the first gather, not yet the second";
+    EXPECT_TRUE(DcChainGather::IsWaiting(ev, 1, 2, false));
+    EXPECT_TRUE(DcChainGather::IsWaiting(ev, 1, 0, true));
+    EXPECT_FALSE(DcChainGather::IsWaiting(ev, DcChainGather::NONE, 5, false));
 }
 
 TEST(DcPartyWideChainTest, GatherOpensWhenAllAreHereOrTheWindowRunsOut)

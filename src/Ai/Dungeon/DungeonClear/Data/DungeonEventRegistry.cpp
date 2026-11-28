@@ -271,7 +271,7 @@ EventBuilder& EventBuilder::StragglerWindow(uint32 ms)
 
 EventBuilder& EventBuilder::Gather()
 {
-    _ev.chainGatherStep = static_cast<uint32>(_ev.steps.size());
+    _ev.chainGatherSteps.push_back(static_cast<uint32>(_ev.steps.size()));
     return *this;
 }
 

@@ -99,9 +99,15 @@
 // body. Live 2026-11-28 without a gather: the leader landed while the followers
 // were strung out from the ramp to the walkway, Gluth's aggro put all 40 in
 // combat from 150 to 230yd away, and no follower took another step. A second
-// run gathered on the lip instead, and the lip is in the gas: the last emitter
+// run gathered on the lip only, and the lip is in the gas: the last emitter
 // stands 7.6yd from it, so the leader waited there in combat. The entrance is
 // 17yd short of the first emitter, where the archived transit staged too.
+//
+// It gathers on the LIP as well. A third run gathered at the entrance only:
+// bots run at 7.0 to 9.1yd/s, so over the 119yd pipe the fastest reached the
+// lip seconds ahead and dropped alone, and Gluth's fight (playerbots' Gluth
+// actions, relevance 61) took the rest in the pipe. The second wait is only that
+// spread, a few seconds in the gas, and then the raid drops in one tick.
 //
 // The legs are the archived 40/40 Gluth transit (retired working tree
 // 2026-11-10, DcNaxx40GluthTransit), whose bots walked them under a dry-path
@@ -301,7 +307,9 @@ void RegisterNaxxramasEvents(std::vector<DungeonEvent>& out)
             tunnel.Gather();
         tunnel.MoveTo(kTunnelWalk[i].x, kTunnelWalk[i].y, kTunnelWalk[i].z, /*radius*/ 1.5f);
     }
-    out.push_back(tunnel.RawPath({kOverGluthRoom}, /*arriveRadius*/ 0.5f)
+    // ...and again on the lip, for the spread the pipe opened by run speed.
+    out.push_back(tunnel.Gather()
+                      .RawPath({kOverGluthRoom}, /*arriveRadius*/ 0.5f)
                       .Jump(kGluthLandingX, kGluthLandingY, kGluthLandingZ, /*radius*/ 2.0f)
                       .Build());
 }
