@@ -1191,7 +1191,14 @@ bool DungeonClearPullAction::Execute(Event /*event*/)
 
             // Tag-leg budget: the camp-to-target span, so a pull-back's long haul
             // out to the boss gets a proportionate watchdog (see DcPullLegTimeoutMs).
-            if ((now - since) > DcPullLegTimeoutMs(pull, camp.GetExactDist(trash)))
+            // A `patrol` row waits on the stand spot for the loop to come round.
+            ScriptedPullStage const* const tagStage =
+                pull.scriptedStage >= 0
+                    ? ScriptedPullRegistry::Find(bot->GetMapId(), pull.scriptedStage)
+                    : nullptr;
+            uint32 const tagBudget = ScriptedTagLegBudgetMs(
+                DcPullLegTimeoutMs(pull, camp.GetExactDist(trash)), tagStage && tagStage->patrol);
+            if ((now - since) > tagBudget)
             {
                 // Stalled without aggro (e.g. the tag resisted and we never closed).
                 // Hand this pack to the normal walk-in engage so the run never hangs —

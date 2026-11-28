@@ -502,12 +502,17 @@ namespace
     //
     // Measured against `creature`, IP spawns only:
     //   camp (3137.1, -3268.5)   nearest slime 361176 (3132.5, -3227.5)  41.3yd
-    //                            Sludge Belcher 361324 (3132.1, -3244.1)  24.9yd
     //   stand (3133.0, -3257.0)  slime 361176                              29.5yd
-    //                            Sludge Belcher 361324                     12.9yd
-    // The Belcher is why there are two rows: from the slimes' stand spot it is inside
-    // its own 20yd detection, so stage 0 tags it from the camp first. It is 16.6yd from
-    // the nearest slime, outside the assistance reach, and runs away from them.
+    //
+    // THE BELCHER WALKS. Sludge Belcher 361323 rings the slimes on waypoint path
+    // 3613230 (twelve points, ~200yd, ~80s a lap), and its south arc passes 13.6yd from
+    // the stand spot and 24yd from the camp. Left alive it wanders into the slime fight,
+    // hits the passive melee, and the camp-safety valve releases the whole party — the
+    // live run that lost two bots. So stage 0 is the Belcher: its volume is the whole
+    // loop, the tank waits on the stand spot for the south arc (`patrol`), and its tag
+    // wakes no slime (16.6yd at the closest point, outside the assistance reach).
+    // 361324's spawn point is inside that volume too, but its own path runs far to the
+    // west; if it is ever there it is simply killed first.
     //
     // The arm anchor sits south of the camp so no point of its 30yd circle comes within
     // 22yd of a slime: the plan arms as the tank reaches the south floor, never on top of
@@ -518,6 +523,7 @@ namespace
     uint32 constexpr NX40_EMBALMING_SLIME = 351026;
     uint32 constexpr NX40_SLUDGE_BELCHER  = 351029;
     float constexpr NX40_CAMP_X = 3137.10f, NX40_CAMP_Y = -3268.50f, NX40_CAMP_Z = 294.37f;
+    float constexpr NX40_STAND_X = 3133.00f, NX40_STAND_Y = -3257.00f, NX40_STAND_Z = 294.50f;
     float constexpr NX40_ARM_X  = 3137.00f, NX40_ARM_Y  = -3280.00f, NX40_ARM_Z  = 294.40f;
     float constexpr NX40_ARM_R  = 30.0f;
     float constexpr NX40_ZBAND  = 6.0f;
@@ -686,13 +692,16 @@ namespace
             belcher.mapId      = NX40_MAP;
             belcher.bossEntry  = NX40_PATCHWERK;
             belcher.order      = 0;
-            belcher.name       = "Naxxramas 40 — Sludge Belcher in front of the slimes";
+            belcher.name       = "Naxxramas 40 — Sludge Belcher circling the slimes";
             belcher.campX      = NX40_CAMP_X; belcher.campY = NX40_CAMP_Y; belcher.campZ = NX40_CAMP_Z;
-            // The camp is the stand spot: 24.9yd to the Belcher, inside the opener band
-            // and outside its 20yd detection.
-            belcher.standX     = NX40_CAMP_X; belcher.standY = NX40_CAMP_Y; belcher.standZ = NX40_CAMP_Z;
-            belcher.packX      = 3132.10f;    belcher.packY  = -3244.10f;   belcher.packZ  = 294.24f;
-            belcher.packRadius = 5.0f;
+            // The slimes' stand spot: the loop's south arc passes it at 13.6-29.6yd, so
+            // the tag lands (or the Belcher notices the tank) once per lap.
+            belcher.standX     = NX40_STAND_X; belcher.standY = NX40_STAND_Y; belcher.standZ = NX40_STAND_Z;
+            // The whole loop (waypoint path 3613230), so the stage reads live wherever
+            // the Belcher is on it.
+            belcher.packX      = 3132.50f;    belcher.packY  = -3208.50f;   belcher.packZ  = 294.10f;
+            belcher.packRadius = 40.0f;
+            belcher.patrol     = true;
             belcher.packZBand  = NX40_ZBAND;
             belcher.armX       = NX40_ARM_X;  belcher.armY   = NX40_ARM_Y;  belcher.armZ   = NX40_ARM_Z;
             belcher.armRadius  = NX40_ARM_R;
@@ -705,7 +714,7 @@ namespace
             slimes.order      = 1;
             slimes.name       = "Naxxramas 40 — Embalming Slimes";
             slimes.campX      = NX40_CAMP_X; slimes.campY = NX40_CAMP_Y; slimes.campZ = NX40_CAMP_Z;
-            slimes.standX     = 3133.00f;    slimes.standY = -3257.00f;  slimes.standZ = 294.50f;
+            slimes.standX     = NX40_STAND_X; slimes.standY = NX40_STAND_Y; slimes.standZ = NX40_STAND_Z;
             slimes.packX      = 3133.50f;    slimes.packY  = -3211.50f;  slimes.packZ  = 294.24f;
             slimes.packRadius = 22.0f;
             slimes.packZBand  = NX40_ZBAND;

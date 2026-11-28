@@ -299,7 +299,33 @@ struct ScriptedPullStage
     // in at ~3yd/s. Ranged killed 13 of them inside 15s in the archived runs; the
     // melee that walked out to meet them were the deaths.
     bool rangedOnly{false};
+
+    // THE PACK WALKS A LOOP, AND THE TANK WAITS FOR IT ON THE STAND SPOT.
+    //
+    // The tag leg's watchdog is sized to the distance from the camp to the target, which
+    // is right for a pack that stands still and wrong for one on a long patrol: when the
+    // tank reaches the spot just after the patroller went by, the next pass is most of a
+    // lap away, the watchdog fires first, and the abort hands the patroller to the normal
+    // walk-in engage — which walks the tank out along the patrol into whatever it circles.
+    // Set, the tag leg gets DC_SCRIPTED_PULL_PATROL_WAIT_MS on top of its usual budget.
+    // The volume must hold the WHOLE patrol path, so the stage reads live wherever the
+    // patroller is on it.
+    //
+    // Naxxramas 40's Sludge Belcher 361323 is the case: it rings the sixteen Embalming
+    // Slimes on a ~200yd loop (~80s), passing 13.6yd from the slimes' stand spot.
+    bool patrol{false};
 };
+
+// The extra wait a `patrol` row's tag leg gets, in ms. One and a half laps of the
+// longest patrol authored with it (Naxx 40's Belcher, ~80s), so a pass is never missed
+// while a patroller that has stopped coming still falls out to the normal engage.
+inline constexpr uint32 DC_SCRIPTED_PULL_PATROL_WAIT_MS = 120000;
+
+// A scripted row's tag-leg budget: the distance-sized one, plus the patrol wait.
+inline constexpr uint32 ScriptedTagLegBudgetMs(uint32 legBudgetMs, bool patrol)
+{
+    return patrol ? legBudgetMs + DC_SCRIPTED_PULL_PATROL_WAIT_MS : legBudgetMs;
+}
 
 // Vertical tolerance, in yards, for the arm-range test (a bot on the room's floor
 // vs an anchor coordinate measured a fraction of a yard off it). Deliberately

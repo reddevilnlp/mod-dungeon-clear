@@ -1836,6 +1836,27 @@ namespace
     }
 }
 
+namespace
+{
+    // Sludge Belcher 361323's loop around the slimes: waypoint path 3613230.
+    std::vector<std::pair<float, float>> const& Nx40BelcherLoop()
+    {
+        static std::vector<std::pair<float, float>> const k = {
+            {3141.5f, -3181.3f}, {3155.1f, -3188.2f}, {3164.5f, -3204.9f}, {3163.5f, -3220.2f},
+            {3153.3f, -3235.5f}, {3137.1f, -3244.5f}, {3116.8f, -3239.4f}, {3105.4f, -3226.7f},
+            {3101.1f, -3208.6f}, {3107.8f, -3189.6f}, {3116.8f, -3183.3f}, {3126.8f, -3180.3f}};
+        return k;
+    }
+
+    float NearestLoopPoint(float x, float y)
+    {
+        float best = 1e9f;
+        for (auto const& p : Nx40BelcherLoop())
+            best = std::min(best, Nx40Dist(x, y, p.first, p.second));
+        return best;
+    }
+}
+
 TEST(DcScriptedPullTest, Naxx40HasTheBelcherThenTheSlimes)
 {
     ASSERT_TRUE(ScriptedPullRegistry::HasRows(NX40));
@@ -1845,10 +1866,12 @@ TEST(DcScriptedPullTest, Naxx40HasTheBelcherThenTheSlimes)
     EXPECT_EQ(rows[0]->order, 0u);
     EXPECT_EQ(rows[0]->entries, std::vector<uint32>{NX40_BELCHER});
     EXPECT_FALSE(rows[0]->rangedOnly);
+    EXPECT_TRUE(rows[0]->patrol);
 
     EXPECT_EQ(rows[1]->order, 1u);
     EXPECT_EQ(rows[1]->entries, std::vector<uint32>{NX40_SLIME});
     EXPECT_TRUE(rows[1]->rangedOnly);
+    EXPECT_FALSE(rows[1]->patrol);
 
     for (ScriptedPullStage const* s : rows)
     {
@@ -1857,21 +1880,37 @@ TEST(DcScriptedPullTest, Naxx40HasTheBelcherThenTheSlimes)
     }
 }
 
-TEST(DcScriptedPullTest, Naxx40SlimeCylinderHoldsAllSixteenAndNotTheBelchers)
+TEST(DcScriptedPullTest, Naxx40SlimeCylinderHoldsAllSixteen)
 {
     ScriptedPullStage const* slimes = ScriptedPullRegistry::Find(NX40, 1);
     ASSERT_NE(slimes, nullptr);
     for (auto const& s : Nx40Slimes())
         EXPECT_TRUE(ScriptedPullRegistry::InPack(*slimes, s.first, s.second, 294.24f))
             << s.first << "," << s.second;
-    // Both Sludge Belchers near the pack stay out of it.
-    EXPECT_FALSE(ScriptedPullRegistry::InPack(*slimes, 3132.1f, -3244.1f, 294.2f));
-    EXPECT_FALSE(ScriptedPullRegistry::InPack(*slimes, 3135.6f, -3179.6f, 294.2f));
+}
 
+TEST(DcScriptedPullTest, Naxx40BelcherVolumeHoldsItsWholeLoop)
+{
     ScriptedPullStage const* belcher = ScriptedPullRegistry::Find(NX40, 0);
     ASSERT_NE(belcher, nullptr);
-    EXPECT_TRUE(ScriptedPullRegistry::InPack(*belcher, 3132.1f, -3244.1f, 294.2f));
-    EXPECT_FALSE(ScriptedPullRegistry::InPack(*belcher, 3135.6f, -3179.6f, 294.2f));
+    std::vector<std::pair<float, float>> const& loop = Nx40BelcherLoop();
+    // Every waypoint and every leg midpoint: the stage must read live wherever the
+    // Belcher is, or the slimes arm behind its back (the live run that lost two bots).
+    for (size_t i = 0; i < loop.size(); ++i)
+    {
+        auto const& a = loop[i];
+        auto const& b = loop[(i + 1) % loop.size()];
+        EXPECT_TRUE(ScriptedPullRegistry::InPack(*belcher, a.first, a.second, 294.1f)) << i;
+        EXPECT_TRUE(ScriptedPullRegistry::InPack(*belcher, (a.first + b.first) / 2.0f,
+                                                 (a.second + b.second) / 2.0f, 294.1f))
+            << i << "-" << i + 1;
+    }
+    // Not the camp or the stand spot it is pulled to.
+    EXPECT_FALSE(ScriptedPullRegistry::InPack(*belcher, belcher->campX, belcher->campY, belcher->campZ));
+    EXPECT_FALSE(ScriptedPullRegistry::InPack(*belcher, belcher->standX, belcher->standY, belcher->standZ));
+    // Nor the far end of the other Belcher's (361324) western path.
+    EXPECT_FALSE(ScriptedPullRegistry::InPack(*belcher, 3048.9f, -3242.1f, 293.3f));
+    EXPECT_FALSE(ScriptedPullRegistry::InPack(*belcher, 3123.6f, -3119.8f, 293.3f));
 }
 
 TEST(DcScriptedPullTest, Naxx40StandSpotsTagAtRangeOutsideDetection)
@@ -1884,14 +1923,33 @@ TEST(DcScriptedPullTest, Naxx40StandSpotsTagAtRangeOutsideDetection)
     ASSERT_NE(belcher, nullptr);
     ASSERT_NE(slimes, nullptr);
 
-    float const toBelcher = Nx40Dist(belcher->standX, belcher->standY, 3132.1f, -3244.1f);
-    EXPECT_LT(toBelcher, kOpener);
-    EXPECT_GT(toBelcher, kDetection);
-    EXPECT_GT(NearestSlime(belcher->standX, belcher->standY), kOpener + 5.0f);
+    // The loop comes inside opener range of the Belcher's stand spot once a lap...
+    EXPECT_LT(NearestLoopPoint(belcher->standX, belcher->standY), kOpener);
+    // ...and waiting there wakes no slime.
+    EXPECT_GT(NearestSlime(belcher->standX, belcher->standY), kDetection);
+    // The camp the party waits at is outside the Belcher's detection all the way round.
+    EXPECT_GT(NearestLoopPoint(belcher->campX, belcher->campY), kDetection);
 
     float const toSlime = NearestSlime(slimes->standX, slimes->standY);
     EXPECT_LT(toSlime, kOpener);
     EXPECT_GT(toSlime, kDetection);
+}
+
+TEST(DcScriptedPullTest, Naxx40PatrolWaitCoversAFullLap)
+{
+    std::vector<std::pair<float, float>> const& loop = Nx40BelcherLoop();
+    float lap = 0.0f;
+    for (size_t i = 0; i < loop.size(); ++i)
+    {
+        auto const& a = loop[i];
+        auto const& b = loop[(i + 1) % loop.size()];
+        lap += Nx40Dist(a.first, a.second, b.first, b.second);
+    }
+    float constexpr kWalkYdPerSec = 2.5f; // stock creature walk speed 1.0
+    EXPECT_GT(static_cast<float>(DC_SCRIPTED_PULL_PATROL_WAIT_MS), lap / kWalkYdPerSec * 1000.0f);
+
+    EXPECT_EQ(ScriptedTagLegBudgetMs(10000, false), 10000u);
+    EXPECT_EQ(ScriptedTagLegBudgetMs(10000, true), 10000u + DC_SCRIPTED_PULL_PATROL_WAIT_MS);
 }
 
 TEST(DcScriptedPullTest, Naxx40CampIsOutOfCloudReachAndTheArmGateNeverTouchesThePack)
