@@ -238,6 +238,13 @@ namespace DcPartyWideChain
     // The chain record of `bot` (any bot with a DC context). nullptr for a human.
     DcChainState* StateOf(Player* bot);
 
+    // True while `bot` is a FOLLOWER part-way through a PartyWide chain in its
+    // current instance: released, not yet done. Such a bot is on a one-way
+    // crossing it can only finish by driving it. The chain rung keeps it going
+    // through someone else's fight, and stranded-recovery leaves it to the
+    // chain's own straggler net instead of teleporting it.
+    bool IsMidChain(Player* bot);
+
     // Treat a double wedge on a chain WITH a fall volume as a fall: the bot is
     // stuck on (or beside) a stone it cannot leave, and the fall handler's
     // retry / finalise ladder is the right escalation — a stall would park the

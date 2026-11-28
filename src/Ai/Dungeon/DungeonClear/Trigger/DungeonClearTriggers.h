@@ -199,6 +199,20 @@ public:
     bool IsActive() override;
 };
 
+// Fires on a follower part-way through a PARTY-WIDE chain
+// (DcPartyWideChain::IsMidChain) that is not itself fighting. Follow-tank stands
+// down for every real fight in the party, and the follower rungs above it (assist
+// camp, hold at camp) pile the bot into one, but a bot on a one-way crossing (a
+// tunnel, a stone chain) can neither reach that fight nor help it from where it
+// stands: it can only finish the crossing. Both engines. See
+// DungeonClearPartyChainAction.
+class DungeonClearPartyChainTrigger : public Trigger
+{
+public:
+    DungeonClearPartyChainTrigger(PlayerbotAI* botAI) : Trigger(botAI, "dungeon clear party chain", 1) {}
+    bool IsActive() override;
+};
+
 // Fires on non-tank party bots when a tank in their party has DC enabled and
 // the bot is too far from that tank. Redirects follow from the player master
 // to the tank for the duration of the clear.

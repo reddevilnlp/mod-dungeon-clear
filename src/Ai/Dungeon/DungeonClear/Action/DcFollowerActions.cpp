@@ -212,6 +212,11 @@ namespace
     }
 }
 
+bool DungeonClearPartyChainAction::Execute(Event /*event*/)
+{
+    return DcPartyWideChain::DriveFollower(bot, botAI, context);
+}
+
 bool DungeonClearFollowTankAction::Execute(Event /*event*/)
 {
     // A recovery in progress and this bot is the one walking to the corpse:

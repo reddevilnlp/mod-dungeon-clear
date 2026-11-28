@@ -457,6 +457,15 @@ bool DcPartyWideChain::StragglersResolved(Player* leader, DungeonEvent const& ev
     return nowMs - st.arrivedMs >= StragglerMs(ev);
 }
 
+bool DcPartyWideChain::IsMidChain(Player* bot)
+{
+    if (!bot)
+        return false;
+    DcChainState const* st = StateOf(bot);
+    return st && st->ev && st->startedMs && !st->done && st->instanceId == bot->GetInstanceId() &&
+           DcLeaderSignal::FindLeaderTank(bot) != bot;
+}
+
 bool DcPartyWideChain::LeaderGatherOpen(Player* leader, DungeonEvent const& ev, DcChainState& st, uint32 nowMs)
 {
     if (st.gatherOpenMs)

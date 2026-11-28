@@ -355,18 +355,28 @@ TEST(DcNaxxramasTest, ToxicTunnelReleasesTheRaidQuickly)
     EXPECT_LT(39u * DcPartyWideChain::SpacingMs(*ev), DcPartyWideChain::StragglerMs(*ev) - 45000u);
 }
 
-// The whole raid waits on the lip and drops together: the gather sits on the
-// glide, after the last walk leg.
-TEST(DcNaxxramasTest, ToxicTunnelGathersOnTheLipBeforeTheDrop)
+// The whole raid waits at the tunnel entrance, out of the gas, and walks the
+// pipe and drops together. The point it waits at is the end of the step before
+// the gather; the pipe (entrance to lip) comes after it.
+TEST(DcNaxxramasTest, ToxicTunnelGathersAtTheEntranceOutOfTheGas)
 {
     DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kToxicTunnelEvent);
     ASSERT_NE(ev, nullptr);
     ASSERT_TRUE(ev->chainGatherStep.has_value());
+    uint32 const g = *ev->chainGatherStep;
     size_t const n = ev->steps.size();
-    EXPECT_EQ(*ev->chainGatherStep, n - 2);
-    EXPECT_EQ(ev->steps[*ev->chainGatherStep].kind, EventStepKind::RawPath);
+    ASSERT_GT(g, 0u);
+    ASSERT_LT(g, n - 2) << "the gather must come before the pipe, not on the lip";
     for (uint32 i = 0; i < n; ++i)
-        EXPECT_EQ(DcChainGather::HoldsBefore(*ev, i), i == n - 2) << "step " << i;
+        EXPECT_EQ(DcChainGather::HoldsBefore(*ev, i), i == g) << "step " << i;
+
+    // Waiting point: clear of every gas emitter (the lip is 7.6yd from one).
+    G3D::Vector3 const wait = End(ev->steps[g - 1]);
+    for (auto const& e : kGasEmitters)
+        EXPECT_GT((wait - G3D::Vector3(e[0], e[1], e[2])).length(), 15.0f)
+            << "the raid would wait in the gas of (" << e[0] << ", " << e[1] << ")";
+    // ...and it is the tunnel entrance: every step after it to the lip is the pipe.
+    EXPECT_LT(std::hypot(wait.x - 3168.28f, wait.y + 3277.44f), 1.0f);
 }
 
 TEST(DcPartyWideChainTest, GatherMarksTheNextStep)

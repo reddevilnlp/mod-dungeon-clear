@@ -14,6 +14,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcCombatFlag.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcLeaderSignal.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyState.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPartyWideChain.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPullPlanner.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRunProgress.h"
@@ -70,6 +71,10 @@ namespace
             // either — otherwise Decide would ask for a rescue Recover refuses,
             // and ask again every tick.
             if (member != anchor && member->GetVehicle())
+                continue;
+            // Same for a follower part-way through a party-wide chain (see
+            // Recover): it is on the crossing, not lost.
+            if (member != anchor && DcPartyWideChain::IsMidChain(member))
                 continue;
 
             DcStrandedDecision::Member m;
@@ -294,6 +299,14 @@ namespace DcStrandedRecovery
             // the arena wall and a lance-armed bot on foot in the middle of a
             // joust, which is a strand this recovery would be CAUSING.
             if (member->GetVehicle())
+                continue;
+            // Never a follower part-way through a party-wide chain. Its chain
+            // owns its way across, and it has its own net (the leader pulls the
+            // stragglers across once it lands). Teleported to the tank mid-chain,
+            // the bot walks straight back to the step it had not finished: live
+            // on Naxxramas 40's Toxic Tunnel, 25 bots lifted onto the lip while
+            // the leader waited for them there turned round into the tunnel.
+            if (DcPartyWideChain::IsMidChain(member))
                 continue;
             float const strandedDist = leader->GetDistance(member);
             float const campDist = bounds.camp ? member->GetDistance(*bounds.camp) : -1.0f;

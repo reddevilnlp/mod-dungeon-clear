@@ -389,6 +389,13 @@ void DungeonClearStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         "dungeon clear transit pack",
         { NextAction("dungeon clear transit pack", DcRel::TransitPack) }));
 
+    // A follower part-way through a party-wide chain keeps crossing through
+    // someone else's fight. BOTH engines: a bot flagged in by a fight elsewhere
+    // runs either one. See DungeonClearPartyChainTrigger.
+    triggers.push_back(new TriggerNode(
+        "dungeon clear party chain",
+        { NextAction("dungeon clear party chain", DcRel::PartyChain) }));
+
     // Let go of a creature the run is barred from damaging right now
     // (DcTargetExclusionRegistry). Registered in BOTH engines for the same reason
     // the camp is: the barred window spans combat and the gaps in it, and a bot
@@ -662,6 +669,13 @@ void DungeonClearCombatStrategy::InitTriggers(std::vector<TriggerNode*>& trigger
     triggers.push_back(new TriggerNode(
         "dungeon clear transit pack",
         { NextAction("dungeon clear transit pack", DcRel::TransitPack) }));
+
+    // A follower part-way through a party-wide chain keeps crossing through
+    // someone else's fight. BOTH engines: a bot flagged in by a fight elsewhere
+    // runs either one. See DungeonClearPartyChainTrigger.
+    triggers.push_back(new TriggerNode(
+        "dungeon clear party chain",
+        { NextAction("dungeon clear party chain", DcRel::PartyChain) }));
 
     // Let go of a creature the run is barred from damaging right now
     // (DcTargetExclusionRegistry). Registered in BOTH engines for the same reason

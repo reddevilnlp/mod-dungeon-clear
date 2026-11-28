@@ -10,6 +10,8 @@
 #include "Player.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 
+#include <iterator>
+
 // --- Naxxramas (map 533) -----------------------------------------------------
 //
 // AUTHORED FROM THE CORE DATA (instance_encounters, the world DB spawn rows,
@@ -93,10 +95,13 @@
 // straggler window instead of 20s: the walk is ~300yd, and with the defaults a
 // 40-man raid would mostly be teleported across instead of walking it.
 //
-// The raid GATHERS on the lip before the glide and drops together. Live
-// 2026-11-28 without it: the leader landed while the followers were strung out
-// from the ramp to the walkway, Gluth's aggro put all 40 in combat from 150 to
-// 230yd away, and no follower took another step.
+// The raid GATHERS at the tunnel entrance and walks the pipe and drops as one
+// body. Live 2026-11-28 without a gather: the leader landed while the followers
+// were strung out from the ramp to the walkway, Gluth's aggro put all 40 in
+// combat from 150 to 230yd away, and no follower took another step. A second
+// run gathered on the lip instead, and the lip is in the gas: the last emitter
+// stands 7.6yd from it, so the leader waited there in combat. The entrance is
+// 17yd short of the first emitter, where the archived transit staged too.
 //
 // The legs are the archived 40/40 Gluth transit (retired working tree
 // 2026-11-10, DcNaxx40GluthTransit), whose bots walked them under a dry-path
@@ -191,6 +196,8 @@ namespace
         {3168.2822f, -3273.4412f, 318.6679f},
         {3252.5935f, -3189.0203f, 317.9101f},   // the tunnel mouth (the lip)
     };
+    // kTunnelWalk[kTunnelEntranceIndex] is the tunnel entrance, where the raid gathers.
+    constexpr size_t kTunnelEntranceIndex = 5;
     // 3yd out over the room, a yard above the lip, so the glide clears its edge.
     G3D::Vector3 const kOverGluthRoom{3254.6836f, -3186.8682f, 319.0f};
     // Gluth's floor straight below it; Gluth stands 41yd away.
@@ -285,13 +292,16 @@ void RegisterNaxxramasEvents(std::vector<DungeonEvent>& out)
         .ChainSpacing(1000)
         .StragglerWindow(90000)
         .MoveTo(kTunnelStartX, kTunnelStartY, kTunnelStartZ, /*radius*/ 3.0f);
-    for (G3D::Vector3 const& p : kTunnelWalk)
-        tunnel.MoveTo(p.x, p.y, p.z, /*radius*/ 1.5f);
-    // Everyone waits on the lip and drops together: Gluth's aggro reaches the
-    // whole raid the moment the first bot lands, and a bot still in the tunnel
-    // then stops there in combat.
-    out.push_back(tunnel.Gather()
-                      .RawPath({kOverGluthRoom}, /*arriveRadius*/ 0.5f)
+    for (size_t i = 0; i < std::size(kTunnelWalk); ++i)
+    {
+        // Everyone waits at the tunnel entrance, out of the gas, and goes on
+        // together: Gluth's aggro reaches the whole raid the moment the first
+        // bot lands.
+        if (i == kTunnelEntranceIndex + 1)
+            tunnel.Gather();
+        tunnel.MoveTo(kTunnelWalk[i].x, kTunnelWalk[i].y, kTunnelWalk[i].z, /*radius*/ 1.5f);
+    }
+    out.push_back(tunnel.RawPath({kOverGluthRoom}, /*arriveRadius*/ 0.5f)
                       .Jump(kGluthLandingX, kGluthLandingY, kGluthLandingZ, /*radius*/ 2.0f)
                       .Build());
 }

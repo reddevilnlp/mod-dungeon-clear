@@ -50,6 +50,16 @@ namespace DcRel
     inline constexpr float StrandedRecovery = 42.0f; // leader: rescue a stuck member
     inline constexpr float HealReposition  = 41.0f;  // healer-only; both engines (see note below)
 
+    // Every follower part-way through a PARTY-WIDE chain and not itself
+    // fighting: keep driving the crossing. Both engines. 38 clears what would
+    // otherwise stop or turn it the moment anyone else fights: the follower rungs
+    // (assist camp 29 / its combat copy 35, hold at camp 28, follow-tank 25),
+    // RezParty (31.5), the pull (35) and the transit pack (36). It stays under
+    // HealReposition (41), StrandedRecovery (42, which skips mid-chain bots
+    // anyway) and HazardVacate (55): standing in something that hurts still wins.
+    // See DungeonClearPartyChainTrigger.
+    inline constexpr float PartyChain      = 38.0f;
+
     // ===== non-combat leader driving ladder =====
     // BLACKWING LAIR ONLY, every member but the leader: hold the pack inside one
     // leash around the leader's route cursor while it crosses the Suppression

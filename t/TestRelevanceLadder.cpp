@@ -407,6 +407,25 @@ TEST(DungeonClearRelevanceTest, TransitPackOutranksTheRungsThatStringTheRaidOut)
     EXPECT_GT(DcRel::EventDueCombat, DcRel::TransitPack);
 }
 
+TEST(DungeonClearRelevanceTest, PartyChainOutranksEveryRungThatStopsACrossing)
+{
+    // A follower mid-crossing must not be stopped or turned round by a fight it
+    // is not in (Naxxramas 40: Gluth's aggro reached the whole Toxic Tunnel).
+    EXPECT_GT(DcRel::PartyChain, DcRel::FollowTank);
+    EXPECT_GT(DcRel::PartyChain, DcRel::HoldAtCamp);
+    EXPECT_GT(DcRel::PartyChain, DcRel::AssistCamp);
+    EXPECT_GT(DcRel::PartyChain, DcRel::AssistCampCombat);
+    EXPECT_GT(DcRel::PartyChain, DcRel::RegroupCombat);
+    EXPECT_GT(DcRel::PartyChain, DcRel::RezParty);
+    EXPECT_GT(DcRel::PartyChain, DcRel::Pull);
+    EXPECT_GT(DcRel::PartyChain, DcRel::TransitPack);
+
+    // What must still win: a healer's reposition, the stranded floor and a hazard.
+    EXPECT_GT(DcRel::HealReposition, DcRel::PartyChain);
+    EXPECT_GT(DcRel::StrandedRecovery, DcRel::PartyChain);
+    EXPECT_GT(DcRel::HazardVacate, DcRel::PartyChain);
+}
+
 TEST(DungeonClearRelevanceTest, HealRepositionAboveLeaderDriversIsRolePartitioned)
 {
     // In BOTH engines heal-reposition (41, healer-only) sits above the leader-only

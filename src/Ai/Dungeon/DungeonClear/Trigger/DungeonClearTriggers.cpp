@@ -40,6 +40,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DcHazardRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcNoStopZone.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyState.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPartyWideChain.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPlayerbotCompat.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRegroupDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRaidMuster.h"
@@ -1073,6 +1074,14 @@ bool DungeonClearDoorReopenedTrigger::IsActive()
     // as not-closed, so the single test covers both.
     GameObject* door = botAI->GetGameObject(doorGuid);
     return !DcEngageGeometry::IsDoorClosed(door);
+}
+
+bool DungeonClearPartyChainTrigger::IsActive()
+{
+    // Cheapest first: the chain record is a value read; IsEngaged reads only
+    // this bot's victim and attackers. A bot that is itself fighting is left to
+    // its rotation like any other member.
+    return bot && bot->IsAlive() && DcPartyWideChain::IsMidChain(bot) && !DcCombatFlag::IsEngaged(bot);
 }
 
 bool DungeonClearFollowTankTrigger::IsActive()

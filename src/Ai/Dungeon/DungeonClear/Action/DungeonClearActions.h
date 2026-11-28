@@ -458,6 +458,15 @@ public:
     bool Execute(Event event) override;
 };
 
+// Drive this follower's PARTY-WIDE chain (DcPartyWideChain::DriveFollower)
+// through someone else's fight. Driven by DungeonClearPartyChainTrigger.
+class DungeonClearPartyChainAction : public DcMovementAction
+{
+public:
+    DungeonClearPartyChainAction(PlayerbotAI* botAI) : DcMovementAction(botAI, "dungeon clear party chain") {}
+    bool Execute(Event event) override;
+};
+
 // Run on non-tank party bots while their tank is in DC mode. Redirects follow
 // from the player master to the tank so the party stays with whoever is
 // leading the clear.
