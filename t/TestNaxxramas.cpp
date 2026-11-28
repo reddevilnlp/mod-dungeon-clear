@@ -18,6 +18,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
+#include "Ai/Dungeon/DungeonClear/Util/DungeonClearGeometry.h"
 
 namespace
 {
@@ -192,4 +193,18 @@ TEST(DcNaxxramasTest, EachTierGetsOneCopyOfEveryEvent)
     EXPECT_EQ(ConditionalIds(DcDiffKey::Raid(RAID_DIFFICULTY_10MAN_NORMAL)), normal);
     EXPECT_EQ(ConditionalIds(DcDiffKey::Raid(RAID_DIFFICULTY_25MAN_NORMAL)), normal);
     EXPECT_EQ(ConditionalIds(DcDiffKey::Raid(RAID_DIFFICULTY_10MAN_HEROIC)), forty);
+}
+
+// Naxxramas slime (LiquidType 21, aura 28801) is meshed as NAV_WATER, so on map 533 routes
+// cost water like magma instead of preferring a short wade through it.
+TEST(DcNaxxramas, SlimeIsCostedLikeMagma)
+{
+    EXPECT_TRUE(DungeonClearGeometry::DamagingWaterMap(533));
+    EXPECT_FLOAT_EQ(DungeonClearGeometry::WaterAreaCost(533, 3.0f, 20.0f), 20.0f);
+    // An owner who set water above magma keeps the higher of the two.
+    EXPECT_FLOAT_EQ(DungeonClearGeometry::WaterAreaCost(533, 30.0f, 20.0f), 30.0f);
+
+    // Everywhere else water keeps its own cost.
+    EXPECT_FALSE(DungeonClearGeometry::DamagingWaterMap(409));   // Molten Core
+    EXPECT_FLOAT_EQ(DungeonClearGeometry::WaterAreaCost(409, 3.0f, 20.0f), 3.0f);
 }

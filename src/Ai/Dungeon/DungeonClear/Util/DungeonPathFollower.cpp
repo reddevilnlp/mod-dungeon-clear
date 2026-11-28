@@ -401,7 +401,7 @@ namespace
         dtQueryFilterExt filter;
         filter.setIncludeFlags(static_cast<uint16>(NAV_GROUND | NAV_WATER | NAV_MAGMA));
         filter.setExcludeFlags(0);
-        DungeonClearGeometry::ApplyLiquidAreaCosts(filter);
+        DungeonClearGeometry::ApplyLiquidAreaCosts(filter, bot->GetMapId());
 
         // Detour is {y, z, x}.
         float const start[VERTEX_SIZE] = { bot->GetPositionY(), bot->GetPositionZ(),

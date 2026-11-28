@@ -5,6 +5,7 @@
 
 #include "DungeonClearGeometry.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
@@ -95,14 +96,27 @@ namespace DungeonClearGeometry
         return committed + 1;
     }
 
-    void ApplyLiquidAreaCosts(dtQueryFilterExt& filter)
+    void ApplyLiquidAreaCosts(dtQueryFilterExt& filter, uint32 mapId)
     {
         // dtQueryFilterExt::getCost multiplies each edge by getAreaCost(area), and
         // the mmap generator stamps liquid polys with area == the NavTerrain value
         // (NAV_WATER / NAV_MAGMA), so these indices line up 1:1 with poly areas.
         // NAV_GROUND keeps its default 1.0 cost. Server-only conf reads — safe off
         // the map thread.
-        filter.setAreaCost(NAV_WATER, DcSettings::GetFloat(ObjectGuid::Empty, "WaterPathCost"));
-        filter.setAreaCost(NAV_MAGMA, DcSettings::GetFloat(ObjectGuid::Empty, "MagmaPathCost"));
+        float const magma = DcSettings::GetFloat(ObjectGuid::Empty, "MagmaPathCost");
+        filter.setAreaCost(NAV_WATER,
+                           WaterAreaCost(mapId, DcSettings::GetFloat(ObjectGuid::Empty, "WaterPathCost"), magma));
+        filter.setAreaCost(NAV_MAGMA, magma);
+    }
+
+    bool DamagingWaterMap(uint32 mapId)
+    {
+        // Naxxramas: every pool is LiquidType 21 (28801 Slime), meshed as NAV_WATER.
+        return mapId == 533;
+    }
+
+    float WaterAreaCost(uint32 mapId, float waterCost, float magmaCost)
+    {
+        return DamagingWaterMap(mapId) ? std::max(waterCost, magmaCost) : waterCost;
     }
 }

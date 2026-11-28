@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <vector>
 
+#include "Define.h"
 #include "G3D/Vector3.h"
 
 class Player;
@@ -56,7 +57,16 @@ namespace DungeonClearGeometry
     // the include flags, so a route still crosses liquid when no cheaper-enough
     // land path exists (water caves, mandatory swims). Costs are server-only conf
     // values, so this is safe to call from the off-map-thread route producers.
-    void ApplyLiquidAreaCosts(dtQueryFilterExt& filter);
+    //
+    // On a map whose liquid hurts (DamagingWaterMap), the NAV_WATER polys are that liquid
+    // and are costed like magma: Naxxramas slime is meshed as water but applies 28801.
+    void ApplyLiquidAreaCosts(dtQueryFilterExt& filter, uint32 mapId);
+
+    // Maps whose NAV_WATER is a damaging liquid throughout.
+    bool DamagingWaterMap(uint32 mapId);
+
+    // The NAV_WATER area cost for a map, given the configured water and magma costs.
+    float WaterAreaCost(uint32 mapId, float waterCost, float magmaCost);
 }
 
 #endif

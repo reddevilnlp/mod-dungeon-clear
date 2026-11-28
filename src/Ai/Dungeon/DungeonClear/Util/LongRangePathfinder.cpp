@@ -331,7 +331,7 @@ LongRangePathfinder::RawResult LongRangePathfinder::BuildCoreFromMesh(
     filter.setExcludeFlags(0);
     // Prefer land: water/magma stay traversable but cost more, so the A* corridor
     // only dips into liquid when no near-as-short dry route exists.
-    DungeonClearGeometry::ApplyLiquidAreaCosts(filter);
+    DungeonClearGeometry::ApplyLiquidAreaCosts(filter, mapId);
 
     // Detour coordinate order is {y, z, x}.
     float const startPt[VERTEX_SIZE] = { sy, sz, sx };
