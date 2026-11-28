@@ -263,6 +263,12 @@ EventBuilder& EventBuilder::ChainSpacing(uint32 ms)
     return *this;
 }
 
+EventBuilder& EventBuilder::ReleaseTogether()
+{
+    _ev.chainReleaseTogether = true;
+    return *this;
+}
+
 EventBuilder& EventBuilder::StragglerWindow(uint32 ms)
 {
     _ev.chainStragglerMs = ms;

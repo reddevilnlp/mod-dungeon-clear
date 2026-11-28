@@ -342,17 +342,27 @@ TEST(DcNaxxramasTest, ToxicTunnelIsAPartyWideWalkGlideAndDrop)
             << "emitter (" << g[0] << ", " << g[1] << ") off the tunnel leg";
 }
 
-// A forty-bot chain over a ~300yd walk: released a second apart and given 90s
-// after the leader lands before the stragglers are teleported, instead of the
-// five-man stepping-stone defaults (8s, 20s).
-TEST(DcNaxxramasTest, ToxicTunnelReleasesTheRaidQuickly)
+// A forty-bot chain over a ~300yd walk: every follower leaves with the leader
+// (the gathers resync them before the pipe and the drop), and the stragglers
+// get 90s after the leader lands instead of the five-man default (20s).
+TEST(DcNaxxramasTest, ToxicTunnelReleasesTheRaidTogether)
 {
     DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kToxicTunnelEvent);
     ASSERT_NE(ev, nullptr);
-    EXPECT_EQ(DcPartyWideChain::SpacingMs(*ev), 1000u);
+    EXPECT_TRUE(ev->chainReleaseTogether);
+    EXPECT_EQ(DcPartyWideChain::SpacingMs(*ev), 0u);
     EXPECT_EQ(DcPartyWideChain::StragglerMs(*ev), 90000u);
-    // 39 followers released 1s apart all start well inside the window.
-    EXPECT_LT(39u * DcPartyWideChain::SpacingMs(*ev), DcPartyWideChain::StragglerMs(*ev) - 45000u);
+
+    // The leader has just started its first step: every follower may go now.
+    DcChainRelease::Ahead leader;
+    leader.known = true;
+    leader.startedMs = 5000;
+    EXPECT_TRUE(DcChainRelease::MayStart(leader, DcChainRelease::ReleaseAfterStep(*ev), 5000,
+                                         DcPartyWideChain::SpacingMs(*ev)));
+    // ...but not before it has started.
+    leader.startedMs = 0;
+    EXPECT_FALSE(DcChainRelease::MayStart(leader, DcChainRelease::ReleaseAfterStep(*ev), 5000,
+                                          DcPartyWideChain::SpacingMs(*ev)));
 }
 
 // The raid gathers twice. First at the tunnel entrance, out of the gas, then on

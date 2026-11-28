@@ -2526,6 +2526,30 @@ TEST(DungeonEventIntegrityTest, ChainGatherIsOnAPartyWideMovementStep)
     }
 }
 
+// ReleaseTogether drops the release spacing that keeps two bots off one stone.
+// That is only safe when the whole party gathers before its first off-mesh hop
+// (a Jump, or a land RawPath), so the hop itself is still taken in step.
+TEST(DungeonEventIntegrityTest, ReleaseTogetherGathersBeforeTheFirstOffMeshHop)
+{
+    for (DungeonEvent const& ev : DungeonEventRegistry::AllEvents())
+    {
+        if (!ev.chainReleaseTogether)
+            continue;
+        EXPECT_TRUE(ev.partyWide) << ev.name;
+        ASSERT_FALSE(ev.chainGatherSteps.empty()) << ev.name << ": ReleaseTogether() without a Gather()";
+        for (uint32 i = 0; i < ev.steps.size(); ++i)
+        {
+            EventStep const& s = ev.steps[i];
+            if (s.kind == EventStepKind::Jump || (s.kind == EventStepKind::RawPath && !s.swim))
+            {
+                EXPECT_LE(ev.chainGatherSteps.front(), i)
+                    << ev.name << ": first off-mesh hop (step " << i << ") before the first gather";
+                break;
+            }
+        }
+    }
+}
+
 // A raw spline does not collide. The only thing standing between an authored
 // point and a bot clipped into rock is the capture discipline, and these bounds
 // are its tripwire: a RawPath starts within 15yd of the step before it (the

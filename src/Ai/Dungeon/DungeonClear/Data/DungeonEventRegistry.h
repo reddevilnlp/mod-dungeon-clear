@@ -751,6 +751,14 @@ struct DungeonEvent
     uint32 chainSpacingMs{0};
     uint32 chainStragglerMs{0};
 
+    // PartyWide events only: release every follower the moment the leader
+    // starts, instead of one behind the other. The release spacing exists so two
+    // bots never share a stone; a chain that GATHERS before its first off-mesh
+    // hop already takes that hop together, so walking the approach in single
+    // file only costs time. Linted: needs a gather at or before the first
+    // off-mesh step. Set by EventBuilder::ReleaseTogether().
+    bool chainReleaseTogether{false};
+
     // PartyWide events only: the steps every bot of the chain WAITS in front of
     // until all of them stand there, the leader included, so what follows is
     // taken together. Without it the leader and the first followers land while
@@ -879,6 +887,8 @@ public:
     // DungeonEvent::chainSpacingMs / chainStragglerMs).
     EventBuilder& ChainSpacing(uint32 ms);
     EventBuilder& StragglerWindow(uint32 ms);
+    // Release every follower with the leader (see DungeonEvent::chainReleaseTogether).
+    EventBuilder& ReleaseTogether();
     // Every bot of a PartyWide chain waits for the others before the NEXT step
     // added (see DungeonEvent::chainGatherSteps).
     EventBuilder& Gather();

@@ -91,9 +91,11 @@
 // dead never walks the pipe. Its event is a PARTY-WIDE chain: every bot walks
 // the ramp and the tunnel itself (on-mesh MoveTo legs, short enough that the
 // path keeps to the dry walkway), glides 3yd out over the room (a RawPath, off
-// the mesh) and jumps straight down. 1s release spacing instead of 8s and a 90s
-// straggler window instead of 20s: the walk is ~300yd, and with the defaults a
-// 40-man raid would mostly be teleported across instead of walking it.
+// the mesh) and jumps straight down. The followers are released together, not
+// one behind the other (ReleaseTogether): both gathers below already stop the
+// raid in front of the pipe and the drop, so single file to the tunnel only
+// costs time. A 90s straggler window instead of 20s: the walk is ~300yd, and
+// with the default a 40-man raid would mostly be teleported across.
 //
 // The raid GATHERS at the tunnel entrance and walks the pipe and drops as one
 // body. Live 2026-11-28 without a gather: the leader landed while the followers
@@ -295,7 +297,7 @@ void RegisterNaxxramasEvents(std::vector<DungeonEvent>& out)
         .Persistent()
         .PartyWide()
         .HeroicOnly()
-        .ChainSpacing(1000)
+        .ReleaseTogether()
         .StragglerWindow(90000)
         .MoveTo(kTunnelStartX, kTunnelStartY, kTunnelStartZ, /*radius*/ 3.0f);
     for (size_t i = 0; i < std::size(kTunnelWalk); ++i)

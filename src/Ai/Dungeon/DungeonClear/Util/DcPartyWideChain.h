@@ -170,9 +170,12 @@ namespace DcPartyWideChain
     constexpr uint32 DC_CHAIN_SPACING_MS = 8000;
 
     // PURE: the event's own release spacing / straggler window, else the
-    // defaults above (DungeonEvent::chainSpacingMs / chainStragglerMs).
+    // defaults above (DungeonEvent::chainSpacingMs / chainStragglerMs). A
+    // chain released together has no spacing.
     inline uint32 SpacingMs(DungeonEvent const& ev)
     {
+        if (ev.chainReleaseTogether)
+            return 0;
         return ev.chainSpacingMs ? ev.chainSpacingMs : DC_CHAIN_SPACING_MS;
     }
 

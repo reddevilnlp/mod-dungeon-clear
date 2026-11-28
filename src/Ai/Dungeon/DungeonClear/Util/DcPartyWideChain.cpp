@@ -353,8 +353,10 @@ bool DcPartyWideChain::DriveFollower(Player* bot, PlayerbotAI* botAI, AiObjectCo
                 idx = i;
                 break;
             }
-        DcChainRelease::Ahead const ahead =
-            idx == 0 || idx >= bots.size() ? LeaderAhead(leader, ev) : FollowerAhead(bots[idx - 1], ev);
+        // Released together: every follower waits on the leader alone (spacing 0).
+        DcChainRelease::Ahead const ahead = ev.chainReleaseTogether || idx == 0 || idx >= bots.size()
+                                                ? LeaderAhead(leader, ev)
+                                                : FollowerAhead(bots[idx - 1], ev);
         if (!DcChainRelease::MayStart(ahead, DcChainRelease::ReleaseAfterStep(ev), now, SpacingMs(ev)))
         {
             DcMovement::StopBot(bot, DcMovement::Stop::Hold);
