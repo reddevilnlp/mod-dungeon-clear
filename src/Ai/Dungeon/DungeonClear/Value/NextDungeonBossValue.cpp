@@ -152,7 +152,7 @@ std::optional<DungeonBossInfo> NextDungeonBossValue::Calculate()
             if (info.entry == selectedEntry)
             {
                 bool invalid = false;
-                if (cleared.count(info.entry) || info.skipByDesign)
+                if ((cleared.count(info.entry) && !info.opensEncounter) || info.skipByDesign)
                     invalid = true;
                 else if (info.kind == DungeonAnchorKind::Boss &&
                          info.encounterIndex < 32 && (completedMask & (1u << info.encounterIndex)))
@@ -219,7 +219,9 @@ std::optional<DungeonBossInfo> NextDungeonBossValue::Calculate()
         // Travel objective already reached this run (latched on arrival). Its
         // encounterIndex is just an ordering hint, not a real DBC bit, so it
         // must be filtered here rather than via the completion mask below.
-        if (cleared.count(info.entry))
+        // An encounter opener is never latched: the live boss-state test below
+        // alone decides, so a wipe that resets the encounter makes it due again.
+        if (cleared.count(info.entry) && !info.opensEncounter)
             continue;
 
         // Authoritative: this encounter is already complete in this instance.

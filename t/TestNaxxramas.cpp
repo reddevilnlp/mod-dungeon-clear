@@ -102,9 +102,9 @@ TEST(DcNaxxramasTest, FourHorsemenOn25Man)
 TEST(DcNaxxramasTest, FourHorsemenOnIndividualProgression40Man)
 {
     // Individual Progression runs its 40-man Naxxramas at raid difficulty 2.
-    // The 16th row is the Toxic Tunnel objective.
+    // Rows 16 and 17 are the Toxic Tunnel and the Thaddius opening objectives.
     ExpectHorsemen(DcDiffKey::Raid(RAID_DIFFICULTY_10MAN_HEROIC), kMograine, kRivendare,
-                   2519.95f, -2947.47f, 245.64f, 16);
+                   2519.95f, -2947.47f, 245.64f, 17);
 }
 
 namespace
@@ -479,4 +479,161 @@ TEST(DcRawPathDriveTest, TwoPointWindowStaysRaw)
     ASSERT_EQ(all.size(), 4u);
     EXPECT_TRUE(all[1] == three[0]);
     EXPECT_EQ(DcRawPathDrive::Window(three, 0, pos, 3).size(), 3u);
+}
+
+// --- Thaddius 40: the opening on both platforms ------------------------------
+
+namespace
+{
+    constexpr uint32 kThaddius = 15928;  // DerivedBase's bit-12 row
+    constexpr uint32 kThaddiusOpeningEvent = 12;
+    constexpr uint32 kThaddiusOpeningAnchor = BossRosterRegistry::ObjectiveEntry(1);
+    constexpr uint32 kBossThaddiusSlot = 9;  // BOSS_THADDIUS
+    // IP boss_thaddius_40's summon points.
+    G3D::Vector3 const kStalagg{3450.45f, -2931.42f, 312.091f};
+    G3D::Vector3 const kFeugen{3508.14f, -2988.65f, 312.092f};
+
+    float Dist2d(G3D::Vector3 const& a, float x, float y)
+    {
+        return std::hypot(a.x - x, a.y - y);
+    }
+}
+
+TEST(DcNaxxramasTest, ThaddiusOpeningRunsBetweenGluthAndThaddiusOn40Man)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const opening = IndexOf(out, kThaddiusOpeningAnchor);
+    ASSERT_LT(opening, out.size());
+    DungeonBossInfo const& row = out[opening];
+    EXPECT_EQ(row.kind, DungeonAnchorKind::Objective);
+    EXPECT_EQ(row.eventId, kThaddiusOpeningEvent);
+    EXPECT_EQ(row.encounterIndex, 12u) << "Thaddius's bit is the order key";
+    EXPECT_EQ(IndexOf(out, kGluth) + 1, opening) << "the opening right after Gluth";
+    EXPECT_EQ(opening + 1, IndexOf(out, kThaddius)) << "Thaddius right after the opening";
+
+    for (Difficulty d : {RAID_DIFFICULTY_10MAN_NORMAL, RAID_DIFFICULTY_25MAN_NORMAL})
+    {
+        auto const other = BossRosterRegistry::Apply(kMap, DcDiffKey::Raid(d), DerivedBase());
+        EXPECT_EQ(IndexOf(other, kThaddiusOpeningAnchor), other.size()) << "difficulty " << d;
+    }
+}
+
+// An encounter opener: done while the fight is on or won, due again after a
+// wipe resets the slot to NOT_STARTED (or FAIL).
+TEST(DcNaxxramasTest, ThaddiusOpeningIsDoneWhileTheFightIsOnAndDueAfterAWipe)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const opening = IndexOf(out, kThaddiusOpeningAnchor);
+    ASSERT_LT(opening, out.size());
+    DungeonBossInfo const& row = out[opening];
+    EXPECT_TRUE(row.opensEncounter);
+    EXPECT_EQ(row.doneBossStateIndex, static_cast<int32>(kBossThaddiusSlot));
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*IN_PROGRESS*/ 1, 0), DcAnchorDoneVia::BossState);
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*DONE*/ 3, 0), DcAnchorDoneVia::BossState);
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*NOT_STARTED*/ 0, 0), DcAnchorDoneVia::None);
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*FAIL*/ 2, 0), DcAnchorDoneVia::None);
+
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kThaddiusOpeningEvent);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(ev->endBossStateIndex, static_cast<int32>(kBossThaddiusSlot));
+    for (uint32 state : {1u, 3u})
+        EXPECT_TRUE(DcPartyWideChain::EndedBy(*ev, state)) << state;
+    for (uint32 state : {0u, 2u})
+        EXPECT_FALSE(DcPartyWideChain::EndedBy(*ev, state)) << state;
+}
+
+// Camp, gather, each side to its wait spot, gather, the side tanks alone on to
+// their pull spots: one point per side, side 0 Stalagg's, side 1 Feugen's.
+TEST(DcNaxxramasTest, ThaddiusOpeningSplitsTheRaidOntoBothPlatforms)
+{
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kThaddiusOpeningEvent);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(ev->gate, DcDifficultyGate::HeroicOnly);
+    EXPECT_TRUE(ev->partyWide);
+    EXPECT_TRUE(ev->chainReleaseTogether);
+    ASSERT_EQ(ev->steps.size(), 3u);
+    EXPECT_TRUE(ev->steps[0].sidePoints.empty()) << "the whole raid to the camp";
+    ASSERT_EQ(ev->chainGatherSteps, (std::vector<uint32>{1, 2}));
+
+    EventStep const& hold = ev->steps[1];
+    EventStep const& pull = ev->steps[2];
+    ASSERT_EQ(hold.sidePoints.size(), 2u);
+    ASSERT_EQ(pull.sidePoints.size(), 2u);
+    EXPECT_FALSE(hold.sideTanksOnly);
+    EXPECT_TRUE(pull.sideTanksOnly);
+    EXPECT_TRUE(pull.lastMovementStep);
+
+    G3D::Vector3 const adds[] = {kStalagg, kFeugen};
+    for (size_t side = 0; side < 2; ++side)
+    {
+        G3D::Vector3 const& own = adds[side];
+        G3D::Vector3 const& other = adds[1 - side];
+        // The wait spot: past the add's ~23yd aggro, well clear of the other add.
+        float const holdOwn = Dist2d(own, hold.sidePoints[side].x, hold.sidePoints[side].y);
+        EXPECT_GT(holdOwn, 30.0f) << "side " << side;
+        EXPECT_LT(holdOwn, 45.0f) << "side " << side;
+        EXPECT_GT(Dist2d(other, hold.sidePoints[side].x, hold.sidePoints[side].y), 60.0f) << "side " << side;
+        // The pull spot: inside the add's aggro, still on its own platform.
+        float const pullOwn = Dist2d(own, pull.sidePoints[side].x, pull.sidePoints[side].y);
+        EXPECT_LT(pullOwn, 20.0f) << "side " << side;
+        EXPECT_GT(Dist2d(other, pull.sidePoints[side].x, pull.sidePoints[side].y), 60.0f) << "side " << side;
+    }
+    // ForSide puts the side's own point on the step; side 0's is the default.
+    EXPECT_FLOAT_EQ(hold.x, hold.sidePoints[0].x);
+    EventStep const feugenSide = DcChainSides::ForSide(hold, 1);
+    EXPECT_FLOAT_EQ(feugenSide.x, hold.sidePoints[1].x);
+    EXPECT_FLOAT_EQ(feugenSide.y, hold.sidePoints[1].y);
+    EXPECT_FLOAT_EQ(feugenSide.z, hold.sidePoints[1].z);
+}
+
+// The side rule: the main tank leads side 0 and the first assist tank side 1,
+// whatever the group order; everyone else alternates within their role, so a
+// 4/16/20 raid splits 2/8/10 a side.
+TEST(DcPartyWideChainTest, SidesSplitTheRaidByRole)
+{
+    using namespace DcChainSides;
+    std::vector<Member> raid;
+    Member assist0{Role::Tank, 1};
+    Member main{Role::Tank, 0};
+    Member spare{Role::Tank, NO_TANK_RANK};
+    Member assist1{Role::Tank, 2};
+    raid.push_back(assist0);
+    raid.push_back(main);
+    raid.push_back(spare);
+    raid.push_back(assist1);
+    for (int i = 0; i < 16; ++i)
+        raid.push_back({Role::Healer, NO_TANK_RANK});
+    for (int i = 0; i < 10; ++i)
+        raid.push_back({Role::Ranged, NO_TANK_RANK});
+    for (int i = 0; i < 10; ++i)
+        raid.push_back({Role::Melee, NO_TANK_RANK});
+
+    std::vector<Assignment> const a = Assign(raid, 2);
+    ASSERT_EQ(a.size(), raid.size());
+    EXPECT_TRUE(a[1].sideTank);
+    EXPECT_EQ(a[1].side, 0) << "the main tank leads side 0";
+    EXPECT_TRUE(a[0].sideTank);
+    EXPECT_EQ(a[0].side, 1) << "the first assist tank leads side 1";
+    EXPECT_FALSE(a[2].sideTank);
+    EXPECT_FALSE(a[3].sideTank);
+    EXPECT_NE(a[2].side, a[3].side) << "the two spare tanks split";
+
+    uint32 count[2][4] = {};
+    for (size_t i = 0; i < raid.size(); ++i)
+        ++count[a[i].side][static_cast<uint8>(raid[i].role)];
+    for (int side = 0; side < 2; ++side)
+    {
+        EXPECT_EQ(count[side][static_cast<uint8>(Role::Tank)], 2u) << side;
+        EXPECT_EQ(count[side][static_cast<uint8>(Role::Healer)], 8u) << side;
+        EXPECT_EQ(count[side][static_cast<uint8>(Role::Ranged)], 5u) << side;
+        EXPECT_EQ(count[side][static_cast<uint8>(Role::Melee)], 5u) << side;
+    }
+
+    // One tank only: it leads side 0, and side 1 has no tank to pull.
+    std::vector<Assignment> const solo = Assign({{Role::Tank, 0}, {Role::Healer, NO_TANK_RANK}}, 2);
+    EXPECT_TRUE(solo[0].sideTank);
+    EXPECT_EQ(solo[0].side, 0);
+    EXPECT_FALSE(solo[1].sideTank);
+    EXPECT_TRUE(Assign(raid, 0)[1].side == 0) << "no sides: everyone on side 0, no side tanks";
+    EXPECT_FALSE(Assign(raid, 0)[1].sideTank);
 }

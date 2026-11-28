@@ -281,6 +281,34 @@ EventBuilder& EventBuilder::Gather()
     return *this;
 }
 
+EventBuilder& EventBuilder::EndsWhenBossState(uint32 bossStateId, uint32 mask)
+{
+    _ev.endBossStateIndex = static_cast<int32>(bossStateId);
+    _ev.endBossStateMask = mask;
+    return *this;
+}
+
+EventBuilder& EventBuilder::MoveToSides(std::vector<G3D::Vector3> points, float radius)
+{
+    EventStep& s = Add(EventStepKind::MoveTo);
+    if (!points.empty())
+    {
+        s.x = points.front().x;
+        s.y = points.front().y;
+        s.z = points.front().z;
+    }
+    s.radius = radius;
+    s.sidePoints = std::move(points);
+    return *this;
+}
+
+EventBuilder& EventBuilder::SideTanksOnly()
+{
+    if (!_ev.steps.empty())
+        _ev.steps.back().sideTanksOnly = true;
+    return *this;
+}
+
 EventBuilder& EventBuilder::SkipIfInstanceData(uint32 dataId, uint32 value)
 {
     if (!_ev.steps.empty())

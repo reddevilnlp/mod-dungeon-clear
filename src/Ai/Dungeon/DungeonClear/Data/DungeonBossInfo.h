@@ -88,6 +88,14 @@ struct DungeonBossInfo
     // so a re-entered instance does not replay a completed event.
     int32 doneBossStateIndex{-1};
 
+    // Objective only: an ENCOUNTER OPENER. The objective's event sets up the pull
+    // of an encounter (Thaddius 40: the raid split onto both platforms, both
+    // tanks pulling together), so it is finished while doneBossStateIndex reads
+    // IN_PROGRESS or DONE, and NOT latched: a wipe puts the slot back to
+    // NOT_STARTED and the opener is due again. Its event pairs with
+    // EventBuilder::EndsWhenBossState on the same slot, which rewinds it.
+    bool opensEncounter{false};
+
     // Completion via an InstanceScript GetData() VALUE, for an encounter whose
     // script tracks it in neither a boss-state slot nor a DBC kill bit — the
     // anchor is finished while GetData(doneInstanceDataId) ==
@@ -173,8 +181,10 @@ enum class DcAnchorDoneVia : uint8
 inline DcAnchorDoneVia AnchorDoneByInstanceValues(DungeonBossInfo const& b, uint32 bossState,
                                                   uint32 instanceData)
 {
+    constexpr uint32 ENCOUNTER_IN_PROGRESS = 1;
     constexpr uint32 ENCOUNTER_DONE = 3;
-    if (b.doneBossStateIndex >= 0 && bossState == ENCOUNTER_DONE)
+    if (b.doneBossStateIndex >= 0 &&
+        (bossState == ENCOUNTER_DONE || (b.opensEncounter && bossState == ENCOUNTER_IN_PROGRESS)))
         return DcAnchorDoneVia::BossState;
     if (b.doneInstanceDataId >= 0 && instanceData == b.doneInstanceDataValue)
         return DcAnchorDoneVia::InstanceData;

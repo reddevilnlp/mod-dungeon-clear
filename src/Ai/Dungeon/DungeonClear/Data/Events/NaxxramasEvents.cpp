@@ -114,6 +114,35 @@
 // The legs are the archived 40/40 Gluth transit (retired working tree
 // 2026-11-10, DcNaxx40GluthTransit), whose bots walked them under a dry-path
 // filter; t/TestNaxxramasRouteProbe checks them against the 533 navmesh.
+//
+// --- Thaddius 40: the opening on both platforms ------------------------------
+//
+// Thaddius 40 (IP boss_thaddius_40) starts NON_ATTACKABLE in his cage. The
+// fight opens on his two adds, Stalagg (351001) and Feugen (351002), one on
+// each raised platform ~80yd apart. Engaging either one engages Thaddius, and
+// he zone-pulls both, so one tank on one add brings the other add too. Each add
+// is chained to a Tesla Coil: past 28yd from its spawn the coil shocks the raid
+// (4374 every 1.5s). If only one add dies, the other revives it after 5s. So
+// the raid has to be split onto both platforms before anyone pulls, and both
+// tanks pull at once. Live 2026-11-28 without this: the boss row walked the
+// tank straight at Thaddius, who cannot be attacked, and it stood 9yd from him.
+//
+// An ENCOUNTER OPENER objective on Thaddius's DBC bit (12), ahead of his own
+// row, runs a PARTY-WIDE chain split into SIDES. Side 0 is Stalagg's and gets
+// the main tank, side 1 is Feugen's and gets the first assist tank, and the
+// healers, ranged and melee alternate between them (DcChainSides). The chain:
+// everyone to the camp past the door, a gather, each side up its own ramp to
+// a wait spot out of the add's sight, a gather, then the two side tanks alone
+// walk on to the pull spots 12yd from their adds. The adds aggro at ~23yd.
+// The moment BOSS_THADDIUS reads IN_PROGRESS the chain ends for every bot and
+// playerbots' Thaddius strategy has the fight. The opener is done while the
+// slot reads IN_PROGRESS or DONE and is not latched, so a wipe, which puts the
+// slot back to NOT_STARTED, makes it due again and the chain starts over.
+//
+// The points are the archived Thaddius opening (DC 2d12897, 2026-11-14), which
+// split 19/20 bots with six healers a side and pulled both adds together on
+// the first try. The camp and wait spots were checked for dry floor (VMAP) and
+// navmesh links, and are 77yd+ and ~35yd out of sight of the adds.
 
 namespace
 {
@@ -210,6 +239,25 @@ namespace
     G3D::Vector3 const kOverGluthRoom{3254.6836f, -3186.8682f, 319.0f};
     // Gluth's floor straight below it; Gluth stands 41yd away.
     constexpr float kGluthLandingX = 3254.6836f, kGluthLandingY = -3186.8682f, kGluthLandingZ = 297.8f;
+
+    // --- the Thaddius 40 opening ---------------------------------------------
+    constexpr uint32 kEventThaddiusOpening40 = 12;  // 40-man only
+    constexpr uint32 kThaddiusBit = 12;              // DBC bit; Gluth is 11
+    constexpr uint32 kThaddiusOpeningObjective = 1;  // OBJ(1)
+
+    // Past the door from Gluth's room (181121), before the fork to the ramps.
+    constexpr float kThaddiusCampX = 3433.0f, kThaddiusCampY = -3005.0f, kThaddiusCampZ = 295.613f;
+    // Side 0 = Stalagg (spawn 3450.45,-2931.42), side 1 = Feugen (3508.14,-2988.65).
+    // The wait spots, ~35yd from the adds and out of their sight...
+    G3D::Vector3 const kThaddiusSideHolds[] = {
+        {3428.340f, -2958.770f, 309.298f},
+        {3480.736f, -3011.429f, 309.241f},
+    };
+    // ...and the tanks' pull spots, 12yd from them.
+    G3D::Vector3 const kThaddiusSidePulls[] = {
+        {3442.920f, -2940.690f, 312.021f},
+        {3498.890f, -2996.340f, 312.021f},
+    };
 
     bool BossDone(InstanceScript* inst, uint32 bossId)
     {
@@ -314,6 +362,24 @@ void RegisterNaxxramasEvents(std::vector<DungeonEvent>& out)
                       .RawPath({kOverGluthRoom}, /*arriveRadius*/ 0.5f)
                       .Jump(kGluthLandingX, kGluthLandingY, kGluthLandingZ, /*radius*/ 2.0f)
                       .Build());
+
+    // The Thaddius 40 opening: camp, gather, each side to its wait spot,
+    // gather, the side tanks to their pull spots. Over when the encounter starts.
+    out.push_back(EventBuilder(kMapId, kEventThaddiusOpening40, "Split the raid for Thaddius")
+                      .Anchored(kThaddiusBit)
+                      .Persistent()
+                      .PartyWide()
+                      .HeroicOnly()
+                      .ReleaseTogether()
+                      .StragglerWindow(60000)
+                      .EndsWhenBossState(kBossThaddius, DcBossStateBit(IN_PROGRESS) | DcBossStateBit(DONE))
+                      .MoveTo(kThaddiusCampX, kThaddiusCampY, kThaddiusCampZ, /*radius*/ 4.0f)
+                      .Gather()
+                      .MoveToSides({std::begin(kThaddiusSideHolds), std::end(kThaddiusSideHolds)}, /*radius*/ 3.0f)
+                      .Gather()
+                      .MoveToSides({std::begin(kThaddiusSidePulls), std::end(kThaddiusSidePulls)}, /*radius*/ 2.0f)
+                      .SideTanksOnly()
+                      .Build());
 }
 
 void RegisterNaxxramasRoster(std::vector<BossRosterPatch>& t)
@@ -340,5 +406,12 @@ void RegisterNaxxramasRoster(std::vector<BossRosterPatch>& t)
                                            kEventToxicTunnel40);
     tunnel.doneBossStateIndex = kBossGluth;
     forty.add.push_back(std::move(tunnel));
+    DungeonBossInfo opening = MakeObjective(OBJ(kThaddiusOpeningObjective), kThaddiusBit, kMapId,
+                                            "Split the raid for Thaddius", kThaddiusCampX, kThaddiusCampY,
+                                            kThaddiusCampZ, /*arriveRadius*/ 6.0f, /*gateEntry*/ 0, /*hook*/ 0,
+                                            kEventThaddiusOpening40);
+    opening.doneBossStateIndex = kBossThaddius;
+    opening.opensEncounter = true;
+    forty.add.push_back(std::move(opening));
     t.push_back(std::move(forty));
 }

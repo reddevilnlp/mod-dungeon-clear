@@ -88,8 +88,19 @@ namespace
     // drakes during his encounter. Evading only, for the Slad'ran reason: an
     // Always row would despawn live adds out of a fight the riders are winning;
     // an evading whelp is one left over after it.
+    //
+    // Naxxramas 40 (533) — Toxic Tunnel (351072, Individual Progression).
+    //
+    // The seven gas emitters of the pipe from Grobbulus to Gluth: NullCreatureAI,
+    // NOT_ATTACKABLE, faction 114, aura 28370 from creature_template_addon. They
+    // cannot be fought or killed and never move, and their gas flags whoever it
+    // touches into combat with them. Live 2026-11-28, with the raid past Gluth and
+    // at Thaddius's door, they opened combat on 13 bots from 335 to 484yd
+    // ("REMOTE AGGRO ... 0.0yd from its spawn"), and the stuck-combat hatch had to
+    // clear it. Always: there is no state in which that fight is real.
     DcCombatPurgeRow const kRows[] =
     {
+        { 533, 351072, DcCombatPurgeWhen::Always },  // Naxxramas 40 — Toxic Tunnel gas emitter (unattackable, static)
         { 578, 27638, DcCombatPurgeWhen::Always },   // The Oculus — Azure Ring Guardian (flying picket, unreachable on foot)
         { 578, 28276, DcCombatPurgeWhen::Evading },  // The Oculus — Greater Ley-Whelp (Eregos add, outlives his evade)
         { 604, 29982, DcCombatPurgeWhen::Always },   // Gundrak — Drakkari Raider (rhino passenger, ejected into the water at path point 3)

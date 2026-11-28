@@ -1780,7 +1780,19 @@ bool DungeonClearEngageActionBase::DriveChainStep(DungeonEvent const& ev, EventS
         st.BeginStep(now);
     }
 
-    switch (DcPartyWideChain::DriveStep(bot, botAI, context, ev, step, st))
+    // A side step: the leader's own side's point, or — not a side tank on a
+    // tanks-only step — hold until the event ends.
+    bool holds = false;
+    EventStep const mine = DcPartyWideChain::ResolveFor(bot, step, holds);
+    if (holds)
+    {
+        DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+        SetPhase(context, "objective");
+        ClearStall(context);
+        return true;
+    }
+
+    switch (DcPartyWideChain::DriveStep(bot, botAI, context, ev, mine, st))
     {
         case DcPartyWideChain::StepOutcome::Running:
             SetPhase(context, step.swim ? "swimming" : "objective");

@@ -279,7 +279,10 @@ namespace
             ly = step.path.back().y;
             lz = step.path.back().z;
         }
-        PullStrandedFollowersAcross(bot, lx, ly, lz);
+        // A side step ends in a different place per side: there is no one
+        // landing to pull anyone to, and its walk is on the mesh anyway.
+        if (step.sidePoints.empty())
+            PullStrandedFollowersAcross(bot, lx, ly, lz);
         DcPartyWideChain::FinishFollowerChains(bot, *ev);
         LOG_INFO("playerbots.dungeonclear",
                  "[DC:{}] chain '{}': complete — {} fall(s) this run",
@@ -621,9 +624,15 @@ StepResult DungeonEventExecutor::RunStep(Player* bot, AiObjectContext* context,
             }
 
             float const radius = step.radius > 0.0f ? step.radius : DC_EVENT_MOVE_RADIUS;
-            if (bot->GetExactDist(step.x, step.y, step.z) > radius)
+            // A side step (EventStep::sidePoints): the leader's own side's point;
+            // sitting a tanks-only step out, it holds until the event ends.
+            bool sideHolds = false;
+            EventStep const mine = DcPartyWideChain::ResolveFor(bot, step, sideHolds);
+            if (sideHolds)
+                return StepResult::Running;
+            if (bot->GetExactDist(mine.x, mine.y, mine.z) > radius)
             {
-                HopTo(bot, step.x, step.y, step.z);
+                HopTo(bot, mine.x, mine.y, mine.z);
                 return StepResult::Running;
             }
             // Arrived. A plain MoveTo (no gate) is done. A GARRISON MoveTo holds
@@ -1593,6 +1602,35 @@ EventDriveOutcome DungeonEventExecutor::Drive(Player* bot, AiObjectContext* cont
         }
     }
     prog.lastDriveMs = now;
+
+    // Event-level end gate on the boss state (EventBuilder::EndsWhenBossState):
+    // over while the slot reads in the mask, and started over — chain record and
+    // all, so the gathers and the followers' runs begin afresh — once it reads
+    // outside it again with the event finished (the encounter reset after a wipe).
+    if (bot && context && ev.endBossStateIndex >= 0)
+    {
+        DcChainState& chain = context->GetValue<DcChainState&>(DcKey::ChainState)->Get();
+        if (DcPartyWideChain::Ended(bot, ev))
+        {
+            if (prog.stepIndex < ev.steps.size())
+                LOG_INFO("playerbots.dungeonclear",
+                         "[DC:{}] event '{}' ended at step {}: boss-state slot {} reads an end state",
+                         bot->GetName(), ev.name, prog.stepIndex, ev.endBossStateIndex);
+            prog.stepIndex = static_cast<uint32>(ev.steps.size());
+            if (chain.eventId == ev.id)
+                chain.done = true;
+            return EventDriveOutcome::Completed;
+        }
+        if (prog.stepIndex >= ev.steps.size())
+        {
+            LOG_INFO("playerbots.dungeonclear",
+                     "[DC:{}] event '{}': boss-state slot {} reset — starting the event over",
+                     bot->GetName(), ev.name, ev.endBossStateIndex);
+            RewindToStart(prog, now);
+            if (chain.eventId == ev.id)
+                chain.Reset();
+        }
+    }
 
     if (prog.stepIndex >= ev.steps.size())
         return EventDriveOutcome::Completed;

@@ -2453,8 +2453,8 @@ namespace
 
 // A PartyWide event is run by EVERY bot from its own position, so it must be
 // the shape the chain driver assumes: Anchored + Persistent (the legs are
-// one-way), with at least one off-mesh step (otherwise plain boss-nav would
-// do), and with no leader-only interaction step BETWEEN movement steps — the
+// one-way), with at least one off-mesh step or one step split into sides
+// (otherwise plain boss-nav would do), and with no leader-only interaction step BETWEEN movement steps — the
 // followers skip those, so a gossip or a GO click in the middle would be
 // skipped by four of five bots. Leader-only steps are allowed only BEFORE the
 // first movement step (e.g. an EnsureWaterBreathing gate ahead of a dive).
@@ -2467,11 +2467,14 @@ TEST(DungeonEventIntegrityTest, PartyWideEventsAreAnchoredPersistentMovementChai
         EXPECT_EQ(ev.activation, EventActivation::Anchored) << ev.name;
         EXPECT_TRUE(ev.persistent) << ev.name;
         bool offMesh = false;
+        bool sides = false;
         bool seenMovement = false;
         for (EventStep const& s : ev.steps)
         {
             if (IsOffMeshStepKind(s.kind))
                 offMesh = true;
+            if (!s.sidePoints.empty())
+                sides = true;
             if (IsMovementStepKind(s.kind))
                 seenMovement = true;
             else
@@ -2480,7 +2483,9 @@ TEST(DungeonEventIntegrityTest, PartyWideEventsAreAnchoredPersistentMovementChai
                     << static_cast<int>(s.kind) << ") after its movement chain began";
             EXPECT_TRUE(s.partyWide) << ev.name << ": Build() must stamp partyWide onto every step";
         }
-        EXPECT_TRUE(offMesh) << ev.name << ": a party-wide chain with no off-mesh step";
+        // A chain split into sides is the other reason for one: plain boss-nav
+        // walks the whole party to one place.
+        EXPECT_TRUE(offMesh || sides) << ev.name << ": a party-wide chain with no off-mesh step and no sides";
         // A fall volume's retry and final points are the chain's own ends.
         if (ev.fall.enabled)
         {
@@ -2546,6 +2551,36 @@ TEST(DungeonEventIntegrityTest, ReleaseTogetherGathersBeforeTheFirstOffMeshHop)
                     << ev.name << ": first off-mesh hop (step " << i << ") before the first gather";
                 break;
             }
+        }
+    }
+}
+
+// Steps split into sides (EventBuilder::MoveToSides) are the chain driver's: a
+// PartyWide event, MoveTo steps, every side step of an event with the same
+// number of sides (the side rule assigns each bot once, by that number), at
+// least two. A tanks-only step is a side step and the event's last movement
+// step: the other bots sit it out, so nothing after it could be reached. An
+// end gate (EndsWhenBossState) names at least one state.
+TEST(DungeonEventIntegrityTest, SideStepsAreConsistentPartyWideMoves)
+{
+    for (DungeonEvent const& ev : DungeonEventRegistry::AllEvents())
+    {
+        if (ev.endBossStateIndex >= 0)
+            EXPECT_NE(ev.endBossStateMask, 0u) << ev.name << ": EndsWhenBossState with no state";
+        size_t sides = 0;
+        for (EventStep const& s : ev.steps)
+        {
+            EXPECT_TRUE(!s.sideTanksOnly || !s.sidePoints.empty()) << ev.name << ": SideTanksOnly on a plain step";
+            if (s.sidePoints.empty())
+                continue;
+            EXPECT_TRUE(ev.partyWide) << ev.name << ": sides on a leader-only event";
+            EXPECT_EQ(s.kind, EventStepKind::MoveTo) << ev.name;
+            EXPECT_GE(s.sidePoints.size(), 2u) << ev.name;
+            if (sides == 0)
+                sides = s.sidePoints.size();
+            EXPECT_EQ(s.sidePoints.size(), sides) << ev.name << ": side steps with different side counts";
+            if (s.sideTanksOnly)
+                EXPECT_TRUE(s.lastMovementStep) << ev.name << ": a step after the tanks-only one";
         }
     }
 }

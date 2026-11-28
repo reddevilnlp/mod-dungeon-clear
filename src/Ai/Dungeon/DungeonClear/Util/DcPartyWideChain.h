@@ -6,7 +6,9 @@
 #ifndef _PLAYERBOT_DCPARTYWIDECHAIN_H
 #define _PLAYERBOT_DCPARTYWIDECHAIN_H
 
+#include <algorithm>
 #include <cstdint>
+#include <vector>
 
 #include "Common.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
@@ -57,6 +59,12 @@ struct DcChainState
     // gathersPassed is the signal the followers wait for. Kept across BeginStep.
     uint32 gathersPassed{0};
     uint32 gatherArrivedMs{0};
+
+    // Follower: the leader's chain start (its startedMs) this record was
+    // released against. A leader that starts the same chain over (an
+    // EndsWhenBossState event after a wipe) carries a new stamp, and a finished
+    // follower adopts the new run instead of sitting on its old "done".
+    uint32 leaderStartedMs{0};
 
     void BeginStep(uint32 now)
     {
@@ -161,8 +169,92 @@ namespace DcChainGather
     }
 }
 
+// PURE side rule for a chain split into sides (EventStep::sidePoints). Members
+// arrive in group order. Side k's tank is the k-th tank by rank (the main tank,
+// then the assist tanks in index order, then any other tank in group order).
+// Every other member alternates over the sides within its role, in group order,
+// so each side gets its share of healers, ranged and melee. Dead members keep
+// their place, so a death does not reshuffle the living.
+namespace DcChainSides
+{
+    enum class Role : uint8
+    {
+        Tank,
+        Healer,
+        Ranged,
+        Melee,
+    };
+
+    constexpr uint32 NO_TANK_RANK = 0xFFFFFFFFu;
+
+    struct Member
+    {
+        Role role{Role::Melee};
+        uint32 tankRank{NO_TANK_RANK};  // 0 main tank, i+1 assist tank i
+    };
+
+    struct Assignment
+    {
+        uint8 side{0};
+        bool sideTank{false};
+    };
+
+    inline std::vector<Assignment> Assign(std::vector<Member> const& members, uint8 sides)
+    {
+        std::vector<Assignment> out(members.size());
+        if (sides == 0)
+            return out;
+
+        // The side tanks: the `sides` best-ranked tanks, best first.
+        std::vector<size_t> tanks;
+        for (size_t i = 0; i < members.size(); ++i)
+            if (members[i].role == Role::Tank)
+                tanks.push_back(i);
+        std::stable_sort(tanks.begin(), tanks.end(),
+                         [&](size_t a, size_t b) { return members[a].tankRank < members[b].tankRank; });
+        std::vector<bool> isSideTank(members.size(), false);
+        for (size_t k = 0; k < tanks.size() && k < sides; ++k)
+        {
+            out[tanks[k]] = {static_cast<uint8>(k), true};
+            isSideTank[tanks[k]] = true;
+        }
+
+        // Everyone else alternates within its role, in group order.
+        uint32 ordinal[4] = {0, 0, 0, 0};
+        for (size_t i = 0; i < members.size(); ++i)
+        {
+            if (isSideTank[i])
+                continue;
+            uint32& n = ordinal[static_cast<uint8>(members[i].role)];
+            out[i] = {static_cast<uint8>(n % sides), false};
+            ++n;
+        }
+        return out;
+    }
+
+    // PURE: `step` as the bot on `side` takes it — its own side's point.
+    inline EventStep ForSide(EventStep const& step, uint8 side)
+    {
+        EventStep s = step;
+        if (!step.sidePoints.empty())
+        {
+            G3D::Vector3 const& p = step.sidePoints[side < step.sidePoints.size() ? side : 0];
+            s.x = p.x;
+            s.y = p.y;
+            s.z = p.z;
+        }
+        return s;
+    }
+}
+
 namespace DcPartyWideChain
 {
+    // PURE: does boss state `state` end `ev` (DungeonEvent::endBossStateIndex)?
+    inline bool EndedBy(DungeonEvent const& ev, uint32 state)
+    {
+        return ev.endBossStateIndex >= 0 && state < 32 && (ev.endBossStateMask & (1u << state));
+    }
+
     // How long after the LEADER reaches the last movement step's end the
     // followers still short of it are pulled across (the straggler net).
     constexpr uint32 DC_CHAIN_STRAGGLER_MS = 20000;
@@ -253,6 +345,17 @@ namespace DcPartyWideChain
 
     // The chain record of `bot` (any bot with a DC context). nullptr for a human.
     DcChainState* StateOf(Player* bot);
+
+    // IMPURE: `bot`'s side for a step split into `sides` sides (DcChainSides),
+    // from its group's roles. Side 0, not a side tank, when it has no group.
+    DcChainSides::Assignment SideOf(Player* bot, uint8 sides);
+
+    // IMPURE: what `step` asks of `bot`. A side step resolves to the bot's own
+    // side's point; `holds` is set when the bot sits a SideTanksOnly step out.
+    EventStep ResolveFor(Player* bot, EventStep const& step, bool& holds);
+
+    // IMPURE: has the instance ended `ev` (DungeonEvent::endBossStateIndex)?
+    bool Ended(Player* bot, DungeonEvent const& ev);
 
     // True while `bot` is a FOLLOWER part-way through a PartyWide chain in its
     // current instance: released, not yet done. Such a bot is on a one-way

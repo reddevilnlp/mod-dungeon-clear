@@ -410,6 +410,18 @@ struct EventStep
     int32  skipIfDataId{-1};
     uint32 skipIfDataValue{0};
 
+    // PartyWide chains SPLIT INTO SIDES: a MoveTo with one point per side
+    // (EventBuilder::MoveToSides). Every bot walks to the point of its own side,
+    // assigned by DcChainSides from the group's roles: side k's tank is the k-th
+    // tank of the group (main tank first, then the assist tanks), and every other
+    // bot alternates between the sides by role. x/y/z hold side 0's point. Empty
+    // => an ordinary step every bot takes the same way.
+    std::vector<G3D::Vector3> sidePoints;
+    // Side steps only (EventBuilder::SideTanksOnly): only the side tanks take the
+    // step; everyone else holds where the previous step left them. For an opener
+    // whose tanks walk on alone to pull while their sides wait.
+    bool   sideTanksOnly{false};
+
     // --- stamped by EventBuilder::Build(), never authored ---------------------
     // The event is PartyWide (DungeonEvent::partyWide), copied onto every step
     // so RunStep — which sees one step, not the event — can tell a chain hop
@@ -670,6 +682,19 @@ struct DungeonEvent
     uint32 completeGoState{0};
     float  completeGoRadius{0.0f};
 
+    // Event-level END gate on the instance BOSS STATE (EventBuilder::
+    // EndsWhenBossState): the event is over for every bot — leader and every
+    // follower chain — the moment GetBossState(endBossStateIndex) reads a state
+    // in endBossStateMask (DcBossStateBit values), whatever step it is on. And
+    // it starts over from step 0 when, driven again, the slot reads outside the
+    // mask (the encounter reset). For an encounter opener: its last step walks
+    // the tanks into aggro, and the fight that follows belongs to the encounter
+    // strategy, not to a chain that would keep the bots on their marks. The
+    // followers check it themselves: the leader's executor is dormant in combat.
+    // -1 => unused.
+    int32  endBossStateIndex{-1};
+    uint32 endBossStateMask{0};
+
     // This event OWNS THE PULL while it drives: the whole dynamic/advanced pull
     // system stands down (DungeonClearPullModeCurrentValue) and the scout-lag
     // drops with it (DcLeaderSignal::IsLeaderDynamicScouting), exactly as they do
@@ -892,6 +917,14 @@ public:
     // Every bot of a PartyWide chain waits for the others before the NEXT step
     // added (see DungeonEvent::chainGatherSteps).
     EventBuilder& Gather();
+    // End the event for every bot when the boss-state slot reads a state in
+    // `mask`, and start it over when it reads outside it again (see
+    // DungeonEvent::endBossStateIndex).
+    EventBuilder& EndsWhenBossState(uint32 bossStateId, uint32 mask);
+    // A PartyWide MoveTo with one point per side (see EventStep::sidePoints).
+    EventBuilder& MoveToSides(std::vector<G3D::Vector3> points, float radius = 0.0f);
+    // Only the side tanks take the LAST-added side step (see EventStep::sideTanksOnly).
+    EventBuilder& SideTanksOnly();
 
     EventBuilder& MoveTo(float x, float y, float z, float radius = 0.0f);
     // Ballistic jump to (x,y,z): MotionMaster::MoveJump at run speed. Bridges a

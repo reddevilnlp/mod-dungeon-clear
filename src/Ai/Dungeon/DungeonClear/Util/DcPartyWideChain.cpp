@@ -11,6 +11,7 @@
 
 #include "AiObjectContext.h"
 #include "Group.h"
+#include "InstanceScript.h"
 #include "Log.h"
 #include "MotionMaster.h"
 #include "MoveSplineInitArgs.h"
@@ -282,6 +283,71 @@ DcChainState* DcPartyWideChain::StateOf(Player* bot)
     return &ai->GetAiObjectContext()->GetValue<DcChainState&>(DcKey::ChainState)->Get();
 }
 
+DcChainSides::Assignment DcPartyWideChain::SideOf(Player* bot, uint8 sides)
+{
+    using namespace DcChainSides;
+    Group* group = bot ? bot->GetGroup() : nullptr;
+    if (!group || sides == 0)
+        return {};
+
+    // Every member on the bot's map, humans and the dead included, so the
+    // assignment is the same from every member's point of view.
+    std::vector<Member> members;
+    size_t self = 0;
+    bool found = false;
+    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+    {
+        Player* m = ref->GetSource();
+        if (!m || !m->IsInWorld() || m->GetMapId() != bot->GetMapId())
+            continue;
+        Member mb;
+        if (PlayerbotAI::IsTank(m))
+        {
+            mb.role = Role::Tank;
+            if (PlayerbotAI::IsMainTank(m))
+                mb.tankRank = 0;
+            else
+                for (uint8 i = 0; i < 4; ++i)
+                    if (PlayerbotAI::IsAssistTankOfIndex(m, i))
+                    {
+                        mb.tankRank = i + 1u;
+                        break;
+                    }
+        }
+        else if (PlayerbotAI::IsHeal(m))
+            mb.role = Role::Healer;
+        else if (PlayerbotAI::IsRanged(m))
+            mb.role = Role::Ranged;
+        if (m == bot)
+        {
+            self = members.size();
+            found = true;
+        }
+        members.push_back(mb);
+    }
+    if (!found)
+        return {};
+    return Assign(members, sides)[self];
+}
+
+EventStep DcPartyWideChain::ResolveFor(Player* bot, EventStep const& step, bool& holds)
+{
+    holds = false;
+    if (step.sidePoints.empty())
+        return step;
+    DcChainSides::Assignment const a = SideOf(bot, static_cast<uint8>(step.sidePoints.size()));
+    holds = step.sideTanksOnly && !a.sideTank;
+    return DcChainSides::ForSide(step, a.side);
+}
+
+bool DcPartyWideChain::Ended(Player* bot, DungeonEvent const& ev)
+{
+    if (!bot || ev.endBossStateIndex < 0)
+        return false;
+    InstanceScript* inst = bot->GetInstanceScript();
+    return inst && EndedBy(ev, static_cast<uint32>(inst->GetBossState(static_cast<uint32>(ev.endBossStateIndex))));
+}
+
 DcPartyWideChain::StepOutcome DcPartyWideChain::DriveStep(Player* bot, PlayerbotAI* botAI,
                                                           AiObjectContext* /*context*/,
                                                           DungeonEvent const& ev,
@@ -317,7 +383,12 @@ bool DcPartyWideChain::DriveFollower(Player* bot, PlayerbotAI* botAI, AiObjectCo
     // the event until our chain is done (see the header).
     Player* leader = DcLeaderSignal::FindLeaderTank(bot);
     DungeonEvent const* live = leader && leader != bot ? DcLeaderSignal::GetLeaderPartyWideChain(bot) : nullptr;
-    if (live && (st.ev != live || st.instanceId != bot->GetInstanceId()))
+    DcChainState const* ls = leader && leader != bot ? StateOf(leader) : nullptr;
+    // The leader started the same chain over (an EndsWhenBossState event after
+    // a wipe): a finished record belongs to the last run.
+    bool const leaderRestarted = live && st.ev == live && st.done && ls && ls->eventId == live->id &&
+                                 ls->startedMs != 0 && !ls->done && ls->startedMs != st.leaderStartedMs;
+    if (live && (st.ev != live || st.instanceId != bot->GetInstanceId() || leaderRestarted))
     {
         st.Reset();
         st.ev = live;
@@ -327,6 +398,16 @@ bool DcPartyWideChain::DriveFollower(Player* bot, PlayerbotAI* botAI, AiObjectCo
     }
     if (!st.ev)
         return false;
+    // The instance ended the event (the encounter it opens has begun): the fight
+    // belongs to the encounter, not to a chain holding us on our mark.
+    if (!st.done && Ended(bot, *st.ev))
+    {
+        st.done = true;
+        if (st.startedMs)
+            LOG_INFO("playerbots.dungeonclear", "[DC:{}] chain '{}': ended by the instance after {}s",
+                     bot->GetName(), st.ev->name, (now - st.startedMs) / 1000);
+        return false;
+    }
     if (!live && (st.done || st.startedMs == 0))
     {
         // The leader has moved on and we never started (or already finished):
@@ -363,6 +444,7 @@ bool DcPartyWideChain::DriveFollower(Player* bot, PlayerbotAI* botAI, AiObjectCo
             return true;
         }
         st.startedMs = now;
+        st.leaderStartedMs = ls ? ls->startedMs : 0;
         st.stepIndex = 0;
         st.BeginStep(now);
         LOG_INFO("playerbots.dungeonclear",
@@ -390,7 +472,6 @@ bool DcPartyWideChain::DriveFollower(Player* bot, PlayerbotAI* botAI, AiObjectCo
     {
         if (!st.gatherArrivedMs)
             st.gatherArrivedMs = now;
-        DcChainState const* ls = StateOf(leader);
         bool const leaderOpened = ls && ls->eventId == ev.id && ls->gathersPassed > static_cast<uint32>(g);
         if (!DcChainGather::FollowerMayGo(leaderOpened, now - st.gatherArrivedMs, StragglerMs(ev)))
         {
@@ -405,7 +486,15 @@ bool DcPartyWideChain::DriveFollower(Player* bot, PlayerbotAI* botAI, AiObjectCo
         st.BeginStep(now);
     }
 
-    EventStep const& step = ev.steps[st.stepIndex];
+    // A side step: our own side's point, or sit a tanks-only step out where the
+    // previous step left us until the event ends.
+    bool holds = false;
+    EventStep const step = ResolveFor(bot, ev.steps[st.stepIndex], holds);
+    if (holds)
+    {
+        DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+        return true;
+    }
     switch (DriveStep(bot, botAI, context, ev, step, st))
     {
         case StepOutcome::Running:
