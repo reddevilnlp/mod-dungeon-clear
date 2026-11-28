@@ -90,6 +90,24 @@ TEST(RoomAggroRegistryTest, Patchwerk40BandsOnlyRetchersAndBelchers)
     EXPECT_EQ(RoomAggroRegistry::Find(533, 16028), nullptr);
 }
 
+// Patchwerk 40 patrols into his own trash and waits 60s there, so the shipped 30s
+// no-kill window gives up mid-clear; his row raises it to one patrol round trip.
+TEST(RoomAggroRegistryTest, Patchwerk40ClearOutlastsHisPatrol)
+{
+    RoomAggroBoss const* b = RoomAggroRegistry::Find(533, 351028);
+    ASSERT_NE(b, nullptr);
+    EXPECT_EQ(RoomAggroRegistry::ClearTimeoutSec(*b, 30), 300u);
+    EXPECT_EQ(RoomAggroRegistry::ClearTimeoutSec(*b, 600), 600u);
+    // 0 = valve switched off by the owner; the floor does not switch it back on.
+    EXPECT_EQ(RoomAggroRegistry::ClearTimeoutSec(*b, 0), 0u);
+
+    // Rows without a floor keep the configured value.
+    RoomAggroBoss const* other = RoomAggroRegistry::Find(557, 18341);
+    ASSERT_NE(other, nullptr);
+    EXPECT_EQ(other->clearTimeoutSec, 0u);
+    EXPECT_EQ(RoomAggroRegistry::ClearTimeoutSec(*other, 30), 30u);
+}
+
 TEST(RoomAggroRegistryTest, UnflaggedBossReturnsNull)
 {
     // Right map, wrong entry.

@@ -140,6 +140,13 @@ struct RoomAggroBoss
     // or Sludge Belcher only when Y > -3258. The linked golems reach Y -3383, so
     // a band over the whole row would drop them.
     std::vector<uint32> bandEntries{};
+
+    // Floor, in seconds, for the room-clear give-up valve (RoomClearTimeout). 0 = the
+    // configured value alone. For a room the configured window cannot clear: Patchwerk
+    // 40 patrols out into his own trash and parks there for 60s, and no pack can be
+    // pulled while he is near, so a 30s no-kill window gives up and pulls him into
+    // fifty linked adds.
+    uint32 clearTimeoutSec{0};
 };
 
 class RoomAggroRegistry
@@ -168,6 +175,10 @@ public:
     // `entry` (see RoomAggroBoss::bandEntries), else InRoomBand(boss, worldY).
     // Pure — unit-testable.
     static bool InRoomBand(RoomAggroBoss const& boss, uint32 entry, float worldY);
+
+    // The give-up window for this row: `configuredSec`, raised to the row floor.
+    // 0 configured stays 0 (the owner switched the valve off).
+    static uint32 ClearTimeoutSec(RoomAggroBoss const& boss, uint32 configuredSec);
 
     // True when (worldX, worldY) is inside the boss's camp box, or the boss has
     // no camp box (then every point qualifies). Inclusive bounds. Pure —

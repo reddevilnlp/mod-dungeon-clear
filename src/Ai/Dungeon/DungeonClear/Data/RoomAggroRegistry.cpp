@@ -327,7 +327,10 @@ namespace
           /*pullOutRadius*/ 0.0f, /*skirtRadius*/ 0.0f,
           /*hasCampBox*/ false, 0.0f, 0.0f, 0.0f, 0.0f,
           /*detourReachable*/ false, /*bossSideLastRadius*/ 0.0f,
-          /*bandEntries*/ { 351022, 351029 } },
+          /*bandEntries*/ { 351022, 351029 },
+          // He patrols to (3107.4, -3145.3) and waits 60s there, about 240s a round
+          // trip at walk speed; the clear has to outlast one.
+          /*clearTimeoutSec*/ 300 },
     };
 }
 
@@ -366,6 +369,11 @@ bool RoomAggroRegistry::InRoomBand(RoomAggroBoss const& boss, uint32 entry, floa
         std::find(boss.bandEntries.begin(), boss.bandEntries.end(), entry) == boss.bandEntries.end())
         return true;
     return InRoomBand(boss, worldY);
+}
+
+uint32 RoomAggroRegistry::ClearTimeoutSec(RoomAggroBoss const& boss, uint32 configuredSec)
+{
+    return configuredSec ? std::max(configuredSec, boss.clearTimeoutSec) : 0;
 }
 
 bool RoomAggroRegistry::InCampBox(RoomAggroBoss const& boss, float worldX, float worldY)

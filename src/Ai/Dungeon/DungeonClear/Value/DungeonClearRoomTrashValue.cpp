@@ -356,7 +356,9 @@ GuidVector DungeonClearRoomTrashValue::Calculate()
     bool const busy = remaining && inRoom &&
         (bot->IsInCombat() ||
          !DcTickMemoAccess::BetweenPullsReady(bot, context, /*requireNoLoot*/ true));
-    uint32 const timeoutMs = DcSettings::GetUInt(bot, "RoomClearTimeout") * 1000u;
+    uint32 const timeoutSec =
+        RoomAggroRegistry::ClearTimeoutSec(*room, DcSettings::GetUInt(bot, "RoomClearTimeout"));
+    uint32 const timeoutMs = timeoutSec * 1000u;
     if (DungeonClearMath::RoomClearGiveUpDue(clock, remaining, inRoom, busy, now, timeoutMs))
     {
         gaveUp = true;
@@ -369,8 +371,7 @@ GuidVector DungeonClearRoomTrashValue::Calculate()
         }
         LOG_INFO("playerbots.dungeonclear",
                  "[DC:{}] room-clear gave up on {} ({} left after {}s) -> pulling boss",
-                 bot->GetName(), next->name, remaining,
-                 DcSettings::GetUInt(bot, "RoomClearTimeout"));
+                 bot->GetName(), next->name, remaining, timeoutSec);
         out.clear();
     }
 
