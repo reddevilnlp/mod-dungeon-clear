@@ -93,6 +93,11 @@
 // straggler window instead of 20s: the walk is ~300yd, and with the defaults a
 // 40-man raid would mostly be teleported across instead of walking it.
 //
+// The raid GATHERS on the lip before the glide and drops together. Live
+// 2026-11-28 without it: the leader landed while the followers were strung out
+// from the ramp to the walkway, Gluth's aggro put all 40 in combat from 150 to
+// 230yd away, and no follower took another step.
+//
 // The legs are the archived 40/40 Gluth transit (retired working tree
 // 2026-11-10, DcNaxx40GluthTransit), whose bots walked them under a dry-path
 // filter; t/TestNaxxramasRouteProbe checks them against the 533 navmesh.
@@ -282,7 +287,11 @@ void RegisterNaxxramasEvents(std::vector<DungeonEvent>& out)
         .MoveTo(kTunnelStartX, kTunnelStartY, kTunnelStartZ, /*radius*/ 3.0f);
     for (G3D::Vector3 const& p : kTunnelWalk)
         tunnel.MoveTo(p.x, p.y, p.z, /*radius*/ 1.5f);
-    out.push_back(tunnel.RawPath({kOverGluthRoom}, /*arriveRadius*/ 0.5f)
+    // Everyone waits on the lip and drops together: Gluth's aggro reaches the
+    // whole raid the moment the first bot lands, and a bot still in the tunnel
+    // then stops there in combat.
+    out.push_back(tunnel.Gather()
+                      .RawPath({kOverGluthRoom}, /*arriveRadius*/ 0.5f)
                       .Jump(kGluthLandingX, kGluthLandingY, kGluthLandingZ, /*radius*/ 2.0f)
                       .Build());
 }

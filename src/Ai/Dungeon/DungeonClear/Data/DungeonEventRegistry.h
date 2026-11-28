@@ -7,6 +7,7 @@
 #define _PLAYERBOT_DUNGEONEVENTREGISTRY_H
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -751,6 +752,16 @@ struct DungeonEvent
     uint32 chainSpacingMs{0};
     uint32 chainStragglerMs{0};
 
+    // PartyWide events only: the step every bot of the chain WAITS in front of
+    // until all of them stand there, the leader included, so the off-mesh hop
+    // that follows is taken together. Without it the leader and the first
+    // followers land while the rest are still walking, and a boss whose aggro
+    // reaches the whole raid (Naxxramas 40: Gluth) puts everyone in combat with
+    // the column strung out along the route. The wait is bounded by the
+    // straggler window from the leader's arrival; whoever is still missing then
+    // is left to the straggler net. Set by EventBuilder::Gather().
+    std::optional<uint32> chainGatherStep;
+
     // Conditional events only, panel cosmetics. By default an off-path
     // conditional event renders last in the `dc bosses` panel (index 99). When
     // this names a boss entry, the event instead sorts just BEFORE that boss —
@@ -867,6 +878,9 @@ public:
     // DungeonEvent::chainSpacingMs / chainStragglerMs).
     EventBuilder& ChainSpacing(uint32 ms);
     EventBuilder& StragglerWindow(uint32 ms);
+    // Every bot of a PartyWide chain waits for the others before the NEXT step
+    // added (see DungeonEvent::chainGatherStep).
+    EventBuilder& Gather();
 
     EventBuilder& MoveTo(float x, float y, float z, float radius = 0.0f);
     // Ballistic jump to (x,y,z): MotionMaster::MoveJump at run speed. Bridges a

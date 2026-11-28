@@ -2517,6 +2517,23 @@ TEST(DungeonEventIntegrityTest, PartyWideEventsAreAnchoredPersistentMovementChai
 // may drop as far as a ledge does (Naxxramas's Toxic Tunnel mouth falls 21yd
 // into Gluth's room) but not climb more than a step. RawPath and multi-Jump
 // chains must also be Anchored + Persistent (one-way legs).
+// A gather (EventBuilder::Gather) only means something on a PartyWide chain,
+// and it must sit in front of a real movement step past the first: on a
+// leader-only step, or past the end, nobody would ever wait there.
+TEST(DungeonEventIntegrityTest, ChainGatherIsOnAPartyWideMovementStep)
+{
+    for (DungeonEvent const& ev : DungeonEventRegistry::AllEvents())
+    {
+        if (!ev.chainGatherStep.has_value())
+            continue;
+        uint32 const g = *ev.chainGatherStep;
+        EXPECT_TRUE(ev.partyWide) << ev.name;
+        ASSERT_LT(g, ev.steps.size()) << ev.name << ": Gather() after the last step";
+        EXPECT_GT(g, 0u) << ev.name << ": Gather() before the first step";
+        EXPECT_TRUE(IsMovementStepKind(ev.steps[g].kind)) << ev.name << ": gather on a leader-only step";
+    }
+}
+
 TEST(DungeonEventIntegrityTest, OffMeshChainSpacingIsBounded)
 {
     constexpr float kFirstPointMax = 15.0f;

@@ -269,6 +269,12 @@ EventBuilder& EventBuilder::StragglerWindow(uint32 ms)
     return *this;
 }
 
+EventBuilder& EventBuilder::Gather()
+{
+    _ev.chainGatherStep = static_cast<uint32>(_ev.steps.size());
+    return *this;
+}
+
 EventBuilder& EventBuilder::SkipIfInstanceData(uint32 dataId, uint32 value)
 {
     if (!_ev.steps.empty())

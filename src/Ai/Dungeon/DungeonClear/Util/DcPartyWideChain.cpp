@@ -382,6 +382,25 @@ bool DcPartyWideChain::DriveFollower(Player* bot, PlayerbotAI* botAI, AiObjectCo
         return false;
     }
 
+    // The gather: wait here for the rest of the chain (the leader opens it).
+    if (DcChainGather::HoldsBefore(ev, st.stepIndex) && !st.gatherOpenMs)
+    {
+        if (!st.gatherArrivedMs)
+            st.gatherArrivedMs = now;
+        DcChainState const* ls = StateOf(leader);
+        bool const leaderOpened = ls && ls->eventId == ev.id && ls->gatherOpenMs;
+        if (!DcChainGather::FollowerMayGo(leaderOpened, now - st.gatherArrivedMs, StragglerMs(ev)))
+        {
+            DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+            return true;
+        }
+        st.gatherOpenMs = now;
+        st.BeginStep(now);
+        LOG_DEBUG("playerbots.dungeonclear", "[DC:{}] chain '{}': through the gather at step {} after {}s{}",
+                  bot->GetName(), ev.name, st.stepIndex, (now - st.gatherArrivedMs) / 1000,
+                  leaderOpened ? "" : " (the leader never opened it)");
+    }
+
     EventStep const& step = ev.steps[st.stepIndex];
     switch (DriveStep(bot, botAI, context, ev, step, st))
     {
@@ -436,6 +455,32 @@ bool DcPartyWideChain::StragglersResolved(Player* leader, DungeonEvent const& ev
     if (allDone)
         return true;
     return nowMs - st.arrivedMs >= StragglerMs(ev);
+}
+
+bool DcPartyWideChain::LeaderGatherOpen(Player* leader, DungeonEvent const& ev, DcChainState& st, uint32 nowMs)
+{
+    if (st.gatherOpenMs)
+        return true;
+    if (!st.gatherArrivedMs)
+        st.gatherArrivedMs = nowMs;
+    uint32 alive = 0;
+    uint32 waiting = 0;
+    for (Player* f : FollowerBots(leader))
+    {
+        if (!f->IsAlive())
+            continue;
+        ++alive;
+        DcChainState const* fs = StateOf(f);
+        if (fs && fs->eventId == ev.id && DcChainGather::IsWaiting(ev, fs->stepIndex, fs->done))
+            ++waiting;
+    }
+    uint32 const waited = nowMs - st.gatherArrivedMs;
+    if (!DcChainGather::LeaderMayOpen(waiting, alive, waited, StragglerMs(ev)))
+        return false;
+    st.gatherOpenMs = nowMs;
+    LOG_INFO("playerbots.dungeonclear", "[DC:{}] chain '{}': gather open after {}s — {} of {} follower(s) here",
+             leader->GetName(), ev.name, waited / 1000, waiting, alive);
+    return true;
 }
 
 void DcPartyWideChain::FinishFollowerChains(Player* leader, DungeonEvent const& ev)

@@ -355,6 +355,58 @@ TEST(DcNaxxramasTest, ToxicTunnelReleasesTheRaidQuickly)
     EXPECT_LT(39u * DcPartyWideChain::SpacingMs(*ev), DcPartyWideChain::StragglerMs(*ev) - 45000u);
 }
 
+// The whole raid waits on the lip and drops together: the gather sits on the
+// glide, after the last walk leg.
+TEST(DcNaxxramasTest, ToxicTunnelGathersOnTheLipBeforeTheDrop)
+{
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kToxicTunnelEvent);
+    ASSERT_NE(ev, nullptr);
+    ASSERT_TRUE(ev->chainGatherStep.has_value());
+    size_t const n = ev->steps.size();
+    EXPECT_EQ(*ev->chainGatherStep, n - 2);
+    EXPECT_EQ(ev->steps[*ev->chainGatherStep].kind, EventStepKind::RawPath);
+    for (uint32 i = 0; i < n; ++i)
+        EXPECT_EQ(DcChainGather::HoldsBefore(*ev, i), i == n - 2) << "step " << i;
+}
+
+TEST(DcPartyWideChainTest, GatherMarksTheNextStep)
+{
+    DungeonEvent const none = EventBuilder(kMap, 99, "t").MoveTo(1, 2, 3).Jump(4, 5, 6).Build();
+    EXPECT_FALSE(none.chainGatherStep.has_value());
+    EXPECT_FALSE(DcChainGather::HoldsBefore(none, 0));
+    EXPECT_FALSE(DcChainGather::HoldsBefore(none, 1));
+
+    DungeonEvent const ev = EventBuilder(kMap, 99, "t").MoveTo(1, 2, 3).Gather().Jump(4, 5, 6).Build();
+    ASSERT_TRUE(ev.chainGatherStep.has_value());
+    EXPECT_EQ(*ev.chainGatherStep, 1u);
+    EXPECT_FALSE(DcChainGather::HoldsBefore(ev, 0));
+    EXPECT_TRUE(DcChainGather::HoldsBefore(ev, 1));
+
+    // Waiting = at (or past) the gather step, or done with the chain (a bot
+    // handed to the straggler net is not waited for).
+    EXPECT_FALSE(DcChainGather::IsWaiting(ev, 0, false));
+    EXPECT_TRUE(DcChainGather::IsWaiting(ev, 1, false));
+    EXPECT_TRUE(DcChainGather::IsWaiting(ev, 2, false));
+    EXPECT_TRUE(DcChainGather::IsWaiting(ev, 0, true));
+}
+
+TEST(DcPartyWideChainTest, GatherOpensWhenAllAreHereOrTheWindowRunsOut)
+{
+    // The leader: everyone alive here, or the window has passed.
+    EXPECT_FALSE(DcChainGather::LeaderMayOpen(38, 39, 0, 90000));
+    EXPECT_FALSE(DcChainGather::LeaderMayOpen(38, 39, 89999, 90000));
+    EXPECT_TRUE(DcChainGather::LeaderMayOpen(38, 39, 90000, 90000));
+    EXPECT_TRUE(DcChainGather::LeaderMayOpen(39, 39, 0, 90000));
+    EXPECT_TRUE(DcChainGather::LeaderMayOpen(0, 0, 0, 90000)) << "a leader alone does not wait";
+
+    // A follower: when the leader opens it, or well after the leader's own
+    // window, so a dead leader cannot hold the raid on the lip for ever.
+    EXPECT_TRUE(DcChainGather::FollowerMayGo(true, 0, 90000));
+    EXPECT_FALSE(DcChainGather::FollowerMayGo(false, 90000, 90000));
+    EXPECT_FALSE(DcChainGather::FollowerMayGo(false, 90000 + DcChainGather::FOLLOWER_SLACK_MS - 1, 90000));
+    EXPECT_TRUE(DcChainGather::FollowerMayGo(false, 90000 + DcChainGather::FOLLOWER_SLACK_MS, 90000));
+}
+
 TEST(DcPartyWideChainTest, SpacingAndStragglerWindowDefaultWhenUnset)
 {
     DungeonEvent ev;

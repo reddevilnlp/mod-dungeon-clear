@@ -52,6 +52,12 @@ struct DcChainState
     uint32 falls{0};
     uint32 arrivedMs{0};      // leader: when it reached the last movement step's end
 
+    // The gather (DungeonEvent::chainGatherStep): when this bot reached it, and
+    // when it was let through. The leader's gatherOpenMs is the signal the
+    // followers wait for. Kept across BeginStep.
+    uint32 gatherArrivedMs{0};
+    uint32 gatherOpenMs{0};
+
     void BeginStep(uint32 now)
     {
         stepStartMs = now;
@@ -107,6 +113,39 @@ namespace DcChainRelease
         if (ahead.stepIndex > releaseAfterStep)
             return true;
         return nowMs - ahead.startedMs >= spacingMs;
+    }
+}
+
+// PURE gather rule (DungeonEvent::chainGatherStep): every bot of the chain
+// waits in front of that step, the leader included. The LEADER opens it once
+// every alive follower is waiting there too (or is done with its chain), or
+// once the straggler window has passed since the leader got there. A follower
+// goes through when the leader has opened it; if the leader never does (it
+// died, the run stopped), the follower stops waiting after the window plus
+// FOLLOWER_SLACK_MS of its own.
+namespace DcChainGather
+{
+    constexpr uint32 FOLLOWER_SLACK_MS = 10000;
+
+    inline bool HoldsBefore(DungeonEvent const& ev, uint32 stepIndex)
+    {
+        return ev.chainGatherStep.has_value() && *ev.chainGatherStep == stepIndex;
+    }
+
+    // A follower at `stepIndex` (or done) counts as waiting at the gather.
+    inline bool IsWaiting(DungeonEvent const& ev, uint32 stepIndex, bool done)
+    {
+        return done || (ev.chainGatherStep.has_value() && stepIndex >= *ev.chainGatherStep);
+    }
+
+    inline bool LeaderMayOpen(uint32 waiting, uint32 alive, uint32 waitedMs, uint32 windowMs)
+    {
+        return waiting >= alive || waitedMs >= windowMs;
+    }
+
+    inline bool FollowerMayGo(bool leaderOpened, uint32 waitedMs, uint32 windowMs)
+    {
+        return leaderOpened || waitedMs >= windowMs + FOLLOWER_SLACK_MS;
     }
 }
 
@@ -175,6 +214,11 @@ namespace DcPartyWideChain
     // DC_CHAIN_STRAGGLER_MS has passed since the leader arrived (stamps
     // `st.arrivedMs` on first call) — the caller then pulls the stragglers.
     bool StragglersResolved(Player* leader, DungeonEvent const& ev, DcChainState& st, uint32 nowMs);
+
+    // IMPURE: the leader's side of the gather (DcChainGather). True once the
+    // gather is open (stamps `st.gatherArrivedMs` on first call and
+    // `st.gatherOpenMs` when it opens); false while the leader must hold.
+    bool LeaderGatherOpen(Player* leader, DungeonEvent const& ev, DcChainState& st, uint32 nowMs);
 
     // Mark every alive bot follower's chain for `ev` done (after a straggler
     // teleport, so a pulled bot does not keep driving a chain it was lifted off).
