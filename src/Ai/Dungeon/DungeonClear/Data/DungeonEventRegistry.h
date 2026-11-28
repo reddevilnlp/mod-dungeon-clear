@@ -741,6 +741,16 @@ struct DungeonEvent
     // do about it. See DcFallVolume. Disabled unless FallVolume() is authored.
     DcFallVolume fall;
 
+    // PartyWide events only: the release spacing and the straggler window of the
+    // chain, in ms. 0 => the DcPartyWideChain defaults (8s, 20s), sized for a
+    // five-man party on stepping stones. A raid on a long on-mesh walk to one
+    // off-mesh hop needs both shorter spacing and a longer window: with the
+    // defaults forty bots take five minutes to be released, and the 20s window
+    // after the leader lands would net most of them across by teleport. Read
+    // through DcPartyWideChain::SpacingMs / StragglerMs.
+    uint32 chainSpacingMs{0};
+    uint32 chainStragglerMs{0};
+
     // Conditional events only, panel cosmetics. By default an off-path
     // conditional event renders last in the `dc bosses` panel (index 99). When
     // this names a boss entry, the event instead sorts just BEFORE that boss —
@@ -853,6 +863,10 @@ public:
     EventBuilder& FallVolume(float minX, float maxX, float minY, float maxY, float maxZ,
                              float retryX, float retryY, float retryZ,
                              float finalX, float finalY, float finalZ, uint32 maxFalls = 3);
+    // Release spacing and straggler window for a PartyWide chain (see
+    // DungeonEvent::chainSpacingMs / chainStragglerMs).
+    EventBuilder& ChainSpacing(uint32 ms);
+    EventBuilder& StragglerWindow(uint32 ms);
 
     EventBuilder& MoveTo(float x, float y, float z, float radius = 0.0f);
     // Ballistic jump to (x,y,z): MotionMaster::MoveJump at run speed. Bridges a

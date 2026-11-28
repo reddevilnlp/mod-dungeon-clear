@@ -73,6 +73,29 @@
 //
 // The portal positions are the core's 10/25-man gameobject spawns (spawn mask 3).
 // IP's 40-man runs at difficulty 2 and is assumed to use the same rooms.
+//
+// --- Grobbulus -> Gluth: the Toxic Tunnel (40-man) ---------------------------
+//
+// Gluth's room has no walkable link to Grobbulus's. The navmesh route back
+// runs through Patchwerk's hall and the Construct Quarter (live, after
+// Grobbulus 40: 535 usable points, complete=false). Players take the ramp up
+// from Grobbulus's floor to the upper walkway, walk the Toxic Tunnel (the
+// pipe, seven 351072 "Toxic Tunnel" gas emitters on aura 28370, y -3264 to
+// -3194) and drop 20yd off its mouth onto Gluth's floor.
+//
+// That is a travel OBJECTIVE sharing Gluth's DBC bit (11) as its order key, so
+// it runs straight after Grobbulus (bit 10) and before Gluth. It is done when
+// the script's BOSS_GLUTH slot reads DONE, so a re-entered instance with Gluth
+// dead never walks the pipe. Its event is a PARTY-WIDE chain: every bot walks
+// the ramp and the tunnel itself (on-mesh MoveTo legs, short enough that the
+// path keeps to the dry walkway), glides 3yd out over the room (a RawPath, off
+// the mesh) and jumps straight down. 1s release spacing instead of 8s and a 90s
+// straggler window instead of 20s: the walk is ~300yd, and with the defaults a
+// 40-man raid would mostly be teleported across instead of walking it.
+//
+// The legs are the archived 40/40 Gluth transit (retired working tree
+// 2026-11-10, DcNaxx40GluthTransit), whose bots walked them under a dry-path
+// filter; t/TestNaxxramasRouteProbe checks them against the 533 navmesh.
 
 namespace
 {
@@ -139,6 +162,34 @@ namespace
     constexpr uint32 kEventLoathebPortal40  = 8;
     constexpr uint32 kEventThaddiusPortal40 = 9;
     constexpr uint32 kEventFrostwyrmLair40  = 10;
+    constexpr uint32 kEventToxicTunnel40    = 11;  // 40-man only
+
+    // --- the Toxic Tunnel ----------------------------------------------------
+    constexpr uint32 kGluthBit  = 11;  // DBC bit; Grobbulus is 10
+    constexpr uint32 kBossGluth = 2;   // BOSS_GLUTH
+    constexpr uint32 kToxicTunnelObjective = 0;  // OBJ(0)
+
+    // On Grobbulus's floor beside the ramp: the objective anchor and where every
+    // bot's chain starts.
+    constexpr float kTunnelStartX = 3247.7253f, kTunnelStartY = -3306.819f, kTunnelStartZ = 292.59506f;
+
+    // The walk, in order: up the ramp (to z 312), along the upper walkway round
+    // the pipe, to the tunnel mouth over Gluth's room. The two points at the
+    // ramp's head and the two at the tunnel entrance are where the walkway turns.
+    G3D::Vector3 const kTunnelWalk[] = {
+        {3221.333f, -3349.333f, 296.84147f},    // the foot of the ramp
+        {3216.8f, -3374.4f, 310.75584f},        // the head of the ramp
+        {3215.733f, -3374.667f, 312.08761f},    // onto the walkway
+        {3194.933f, -3312.267f, 320.31727f},
+        {3173.867f, -3295.2f, 320.26614f},      // round the pipe
+        {3168.2822f, -3277.4412f, 318.763f},    // the tunnel entrance
+        {3168.2822f, -3273.4412f, 318.6679f},
+        {3252.5935f, -3189.0203f, 317.9101f},   // the tunnel mouth (the lip)
+    };
+    // 3yd out over the room, a yard above the lip, so the glide clears its edge.
+    G3D::Vector3 const kOverGluthRoom{3254.6836f, -3186.8682f, 319.0f};
+    // Gluth's floor straight below it; Gluth stands 41yd away.
+    constexpr float kGluthLandingX = 3254.6836f, kGluthLandingY = -3186.8682f, kGluthLandingZ = 297.8f;
 
     bool BossDone(InstanceScript* inst, uint32 bossId)
     {
@@ -218,6 +269,22 @@ void RegisterNaxxramasEvents(std::vector<DungeonEvent>& out)
                          .TeleportParty(kHubX, kHubY, kHubZ, kLairX, kLairY, kLairZ, kHubReach)
                          .Build(),
                 kEventFrostwyrmLair40, kThaddius40);
+
+    // 40-man only: the 10/25-man rooms are the same, but only the 40-man legs
+    // have been walked.
+    EventBuilder tunnel(kMapId, kEventToxicTunnel40, "Take the Toxic Tunnel to Gluth");
+    tunnel.Anchored(kGluthBit)
+        .Persistent()
+        .PartyWide()
+        .HeroicOnly()
+        .ChainSpacing(1000)
+        .StragglerWindow(90000)
+        .MoveTo(kTunnelStartX, kTunnelStartY, kTunnelStartZ, /*radius*/ 3.0f);
+    for (G3D::Vector3 const& p : kTunnelWalk)
+        tunnel.MoveTo(p.x, p.y, p.z, /*radius*/ 1.5f);
+    out.push_back(tunnel.RawPath({kOverGluthRoom}, /*arriveRadius*/ 0.5f)
+                      .Jump(kGluthLandingX, kGluthLandingY, kGluthLandingZ, /*radius*/ 2.0f)
+                      .Build());
 }
 
 void RegisterNaxxramasRoster(std::vector<BossRosterPatch>& t)
@@ -238,5 +305,11 @@ void RegisterNaxxramasRoster(std::vector<BossRosterPatch>& t)
     forty.gate = DcDifficultyGate::HeroicOnly;
     forty.add.push_back(MakeBossWithBit(kHighlordMograine, kMapId, "The Four Horsemen",
                                         2519.95f, -2947.47f, 245.64f, kFourHorsemenBit));
+    DungeonBossInfo tunnel = MakeObjective(OBJ(kToxicTunnelObjective), kGluthBit, kMapId,
+                                           "Take the Toxic Tunnel to Gluth", kTunnelStartX, kTunnelStartY,
+                                           kTunnelStartZ, /*arriveRadius*/ 4.0f, /*gateEntry*/ 0, /*hook*/ 0,
+                                           kEventToxicTunnel40);
+    tunnel.doneBossStateIndex = kBossGluth;
+    forty.add.push_back(std::move(tunnel));
     t.push_back(std::move(forty));
 }

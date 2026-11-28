@@ -2511,15 +2511,19 @@ TEST(DungeonEventIntegrityTest, PartyWideEventsAreAnchoredPersistentMovementChai
 // are its tripwire: a RawPath starts within 15yd of the step before it (the
 // MoveTo that settles the bot on its start — that first hop is a segment of the
 // same polyline, so it gets the same bound), consecutive points are at most 15yd
-// apart, and a Jump lands within 12yd of where the previous step ended (the
+// apart, and a Jump lands within 12yd (2D) of where the previous step ended (the
 // longest stone hop is 10.7yd; MoveJump is a spline to an exact point, but a
-// longer leap is a coordinate typo until proven otherwise). RawPath and
-// multi-Jump chains must also be Anchored + Persistent (one-way legs).
+// longer leap is a coordinate typo until proven otherwise). Vertically a Jump
+// may drop as far as a ledge does (Naxxramas's Toxic Tunnel mouth falls 21yd
+// into Gluth's room) but not climb more than a step. RawPath and multi-Jump
+// chains must also be Anchored + Persistent (one-way legs).
 TEST(DungeonEventIntegrityTest, OffMeshChainSpacingIsBounded)
 {
     constexpr float kFirstPointMax = 15.0f;
     constexpr float kPointSpacingMax = 15.0f;
     constexpr float kJumpSpanMax = 12.0f;
+    constexpr float kJumpClimbMax = 2.0f;
+    constexpr float kJumpDropMax = 30.0f;
 
     for (DungeonEvent const& ev : DungeonEventRegistry::AllEvents())
     {
@@ -2533,9 +2537,13 @@ TEST(DungeonEventIntegrityTest, OffMeshChainSpacingIsBounded)
             {
                 ++jumps;
                 if (havePrev)
-                    EXPECT_LE(Dist(px, py, pz, s.x, s.y, s.z), kJumpSpanMax)
-                        << ev.name << ": a Jump lands " << Dist(px, py, pz, s.x, s.y, s.z)
-                        << "yd from the previous step";
+                {
+                    float const span = std::hypot(s.x - px, s.y - py);
+                    EXPECT_LE(span, kJumpSpanMax)
+                        << ev.name << ": a Jump lands " << span << "yd (2D) from the previous step";
+                    EXPECT_LE(s.z - pz, kJumpClimbMax) << ev.name << ": a Jump climbs " << s.z - pz << "yd";
+                    EXPECT_LE(pz - s.z, kJumpDropMax) << ev.name << ": a Jump drops " << pz - s.z << "yd";
+                }
             }
             if (s.kind == EventStepKind::RawPath)
             {

@@ -169,11 +169,8 @@ namespace
 
         // Spline window from the cursor: [live pos, remaining points...] with the
         // authored Z verbatim (no UpdateAllowedPositionZ, no navmesh).
-        Movement::PointsArray pts;
-        pts.push_back(pos);
-        for (size_t i = st.cursor;
-             i < step.path.size() && pts.size() < DungeonPathFollower::MAX_SPLINE_WINDOW_POINTS; ++i)
-            pts.push_back(step.path[i]);
+        Movement::PointsArray pts =
+            Window(step.path, st.cursor, pos, DungeonPathFollower::MAX_SPLINE_WINDOW_POINTS);
         if (!DcMovement::SplinePath(botAI, pts))
             return DcPartyWideChain::StepOutcome::Stalled;
         return DcPartyWideChain::StepOutcome::Running;
@@ -358,8 +355,7 @@ bool DcPartyWideChain::DriveFollower(Player* bot, PlayerbotAI* botAI, AiObjectCo
             }
         DcChainRelease::Ahead const ahead =
             idx == 0 || idx >= bots.size() ? LeaderAhead(leader, ev) : FollowerAhead(bots[idx - 1], ev);
-        if (!DcChainRelease::MayStart(ahead, DcChainRelease::ReleaseAfterStep(ev), now,
-                                      DC_CHAIN_SPACING_MS))
+        if (!DcChainRelease::MayStart(ahead, DcChainRelease::ReleaseAfterStep(ev), now, SpacingMs(ev)))
         {
             DcMovement::StopBot(bot, DcMovement::Stop::Hold);
             return true;
@@ -423,7 +419,7 @@ bool DcPartyWideChain::StragglersResolved(Player* leader, DungeonEvent const& ev
         st.arrivedMs = nowMs;
         LOG_INFO("playerbots.dungeonclear",
                  "[DC:{}] chain '{}': leader across — waiting up to {}s for the followers' chains",
-                 leader->GetName(), ev.name, DC_CHAIN_STRAGGLER_MS / 1000);
+                 leader->GetName(), ev.name, StragglerMs(ev) / 1000);
     }
     bool allDone = true;
     for (Player* f : FollowerBots(leader))
@@ -439,7 +435,7 @@ bool DcPartyWideChain::StragglersResolved(Player* leader, DungeonEvent const& ev
     }
     if (allDone)
         return true;
-    return nowMs - st.arrivedMs >= DC_CHAIN_STRAGGLER_MS;
+    return nowMs - st.arrivedMs >= StragglerMs(ev);
 }
 
 void DcPartyWideChain::FinishFollowerChains(Player* leader, DungeonEvent const& ev)

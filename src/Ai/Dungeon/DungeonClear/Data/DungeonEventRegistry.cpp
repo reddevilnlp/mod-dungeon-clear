@@ -257,6 +257,18 @@ EventBuilder& EventBuilder::FallVolume(float minX, float maxX, float minY, float
     return *this;
 }
 
+EventBuilder& EventBuilder::ChainSpacing(uint32 ms)
+{
+    _ev.chainSpacingMs = ms;
+    return *this;
+}
+
+EventBuilder& EventBuilder::StragglerWindow(uint32 ms)
+{
+    _ev.chainStragglerMs = ms;
+    return *this;
+}
+
 EventBuilder& EventBuilder::SkipIfInstanceData(uint32 dataId, uint32 value)
 {
     if (!_ev.steps.empty())

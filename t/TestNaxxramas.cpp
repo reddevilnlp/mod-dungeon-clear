@@ -7,17 +7,21 @@
 // cast-spell credit hides them from BossSpawnIndex) and the teleports that join
 // the wings up (wing portals to the hub, the hub to the Frostwyrm Lair). No world
 // state: these pin the bit, the per-tier anchor, the clear order and the event
-// shapes the runtime relies on.
+// shapes the runtime relies on. The Toxic Tunnel legs are checked against the
+// 533 navmesh by t/TestNaxxramasRouteProbe.cpp.
 
 #include "gtest/gtest.h"
 
 #include <algorithm>
+#include <cmath>
 #include <tuple>
 #include <vector>
 
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPartyWideChain.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRawPathDrive.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearGeometry.h"
 
 namespace
@@ -58,10 +62,11 @@ namespace
 
     // The Horsemen row for `key`: exactly one, anchored on `anchor` at (x, y, z),
     // on bit 8, ordered between Gothik and Patchwerk.
-    void ExpectHorsemen(DcDiffKey key, uint32 anchor, uint32 otherAnchor, float x, float y, float z)
+    void ExpectHorsemen(DcDiffKey key, uint32 anchor, uint32 otherAnchor, float x, float y, float z,
+                        size_t rows = 15)
     {
         auto const out = BossRosterRegistry::Apply(kMap, key, DerivedBase());
-        ASSERT_EQ(out.size(), 15u);
+        ASSERT_EQ(out.size(), rows);
         EXPECT_EQ(IndexOf(out, otherAnchor), out.size()) << "the other tier's horseman leaked in";
 
         size_t const h = IndexOf(out, anchor);
@@ -97,8 +102,9 @@ TEST(DcNaxxramasTest, FourHorsemenOn25Man)
 TEST(DcNaxxramasTest, FourHorsemenOnIndividualProgression40Man)
 {
     // Individual Progression runs its 40-man Naxxramas at raid difficulty 2.
+    // The 16th row is the Toxic Tunnel objective.
     ExpectHorsemen(DcDiffKey::Raid(RAID_DIFFICULTY_10MAN_HEROIC), kMograine, kRivendare,
-                   2519.95f, -2947.47f, 245.64f);
+                   2519.95f, -2947.47f, 245.64f, 16);
 }
 
 namespace
@@ -207,4 +213,187 @@ TEST(DcNaxxramas, SlimeIsCostedLikeMagma)
     // Everywhere else water keeps its own cost.
     EXPECT_FALSE(DungeonClearGeometry::DamagingWaterMap(409));   // Molten Core
     EXPECT_FLOAT_EQ(DungeonClearGeometry::WaterAreaCost(409, 3.0f, 20.0f), 3.0f);
+}
+
+// --- Grobbulus -> Gluth: the Toxic Tunnel (40-man) ---------------------------
+
+namespace
+{
+    constexpr uint32 kGrobbulus = 15931;  // DerivedBase's bit-10 row
+    constexpr uint32 kGluth = 15932;      // DerivedBase's bit-11 row
+    constexpr uint32 kToxicTunnelEvent = 11;
+    constexpr uint32 kToxicTunnelAnchor = BossRosterRegistry::ObjectiveEntry(0);
+
+    DcDiffKey const k40 = DcDiffKey::Raid(RAID_DIFFICULTY_10MAN_HEROIC);
+
+    // The seven 351072 "Toxic Tunnel" gas emitters of the 40-man spawn (mask 4).
+    constexpr float kGasEmitters[][3] = {
+        {3223.02f, -3218.73f, 316.371f}, {3208.17f, -3234.59f, 315.457f}, {3178.61f, -3263.67f, 316.428f},
+        {3217.32f, -3224.75f, 316.058f}, {3190.63f, -3252.56f, 315.568f}, {3237.07f, -3207.6f, 317.365f},
+        {3246.76f, -3193.86f, 317.33f},
+    };
+
+    G3D::Vector3 End(EventStep const& s)
+    {
+        if (s.kind == EventStepKind::RawPath)
+            return s.path.back();
+        return {s.x, s.y, s.z};
+    }
+
+    // 2D distance from `p` to the segment a-b.
+    float DistToSegment2d(G3D::Vector3 const& p, G3D::Vector3 const& a, G3D::Vector3 const& b)
+    {
+        float const abx = b.x - a.x, aby = b.y - a.y;
+        float const apx = p.x - a.x, apy = p.y - a.y;
+        float const t = std::clamp((apx * abx + apy * aby) / (abx * abx + aby * aby), 0.0f, 1.0f);
+        return std::hypot(apx - abx * t, apy - aby * t);
+    }
+}
+
+TEST(DcNaxxramasTest, ToxicTunnelRunsBetweenGrobbulusAndGluthOn40Man)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const tunnel = IndexOf(out, kToxicTunnelAnchor);
+    ASSERT_LT(tunnel, out.size());
+    DungeonBossInfo const& row = out[tunnel];
+    EXPECT_EQ(row.kind, DungeonAnchorKind::Objective);
+    EXPECT_EQ(row.eventId, kToxicTunnelEvent);
+    EXPECT_EQ(row.encounterIndex, 11u) << "Gluth's bit is the order key";
+    EXPECT_EQ(IndexOf(out, kGrobbulus) + 1, tunnel) << "the tunnel right after Grobbulus";
+    EXPECT_EQ(tunnel + 1, IndexOf(out, kGluth)) << "Gluth right after the tunnel";
+}
+
+TEST(DcNaxxramasTest, ToxicTunnelIsFortyManOnly)
+{
+    for (Difficulty d : {RAID_DIFFICULTY_10MAN_NORMAL, RAID_DIFFICULTY_25MAN_NORMAL})
+    {
+        auto const out = BossRosterRegistry::Apply(kMap, DcDiffKey::Raid(d), DerivedBase());
+        EXPECT_EQ(IndexOf(out, kToxicTunnelAnchor), out.size()) << "difficulty " << d;
+    }
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kToxicTunnelEvent);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(ev->gate, DcDifficultyGate::HeroicOnly);
+}
+
+// Done by the script's BOSS_GLUTH slot, so an instance with Gluth dead never
+// walks the pipe, and a Gluth pull in progress does not reopen it.
+TEST(DcNaxxramasTest, ToxicTunnelIsDoneOnceGluthIs)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const tunnel = IndexOf(out, kToxicTunnelAnchor);
+    ASSERT_LT(tunnel, out.size());
+    DungeonBossInfo const& row = out[tunnel];
+    EXPECT_EQ(row.doneBossStateIndex, 2) << "BOSS_GLUTH";
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*DONE*/ 3, 0), DcAnchorDoneVia::BossState);
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*IN_PROGRESS*/ 1, 0), DcAnchorDoneVia::None);
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*NOT_STARTED*/ 0, 0), DcAnchorDoneVia::None);
+}
+
+TEST(DcNaxxramasTest, ToxicTunnelIsAPartyWideWalkGlideAndDrop)
+{
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kToxicTunnelEvent);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(ev->activation, EventActivation::Anchored);
+    EXPECT_TRUE(ev->persistent) << "one-way: nobody walks back up from Gluth's floor";
+    EXPECT_TRUE(ev->partyWide) << "every bot walks the tunnel and jumps itself";
+    ASSERT_GE(ev->steps.size(), 4u);
+
+    // Starts on the objective anchor.
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const tunnel = IndexOf(out, kToxicTunnelAnchor);
+    ASSERT_LT(tunnel, out.size());
+    EventStep const& first = ev->steps.front();
+    EXPECT_EQ(first.kind, EventStepKind::MoveTo);
+    EXPECT_NEAR(first.x, out[tunnel].x, 0.01f);
+    EXPECT_NEAR(first.y, out[tunnel].y, 0.01f);
+    EXPECT_NEAR(first.z, out[tunnel].z, 0.01f);
+
+    // On-mesh walk legs, then exactly one glide and one drop.
+    size_t const n = ev->steps.size();
+    for (size_t i = 0; i + 2 < n; ++i)
+        EXPECT_EQ(ev->steps[i].kind, EventStepKind::MoveTo) << "step " << i;
+    EventStep const& lip = ev->steps[n - 3];
+    EventStep const& glide = ev->steps[n - 2];
+    EventStep const& drop = ev->steps[n - 1];
+    ASSERT_EQ(glide.kind, EventStepKind::RawPath);
+    ASSERT_EQ(drop.kind, EventStepKind::Jump);
+    EXPECT_TRUE(drop.lastMovementStep);
+
+    // The glide leaves the lip and clears it: out over the room, not lower.
+    G3D::Vector3 const over = End(glide);
+    EXPECT_LT((over - End(lip)).length(), 4.0f);
+    EXPECT_GE(over.z, lip.z);
+    EXPECT_LT(glide.radius, 1.0f) << "the lip is 3yd away: a wide arrival ends the glide before it starts";
+
+    // The drop falls straight down onto Gluth's floor.
+    EXPECT_LT(std::hypot(drop.x - over.x, drop.y - over.y), 0.5f);
+    EXPECT_NEAR(over.z - drop.z, 21.2f, 1.0f);
+    EXPECT_NEAR(drop.z, 297.8f, 0.5f) << "Gluth's floor";
+    EXPECT_LT(std::hypot(drop.x - 3283.09f, drop.y + 3156.96f), 45.0f) << "lands in Gluth's room";
+
+    // Each walk leg is short enough to keep the path on the walkway.
+    for (size_t i = 1; i + 2 < n; ++i)
+        EXPECT_LT((End(ev->steps[i]) - End(ev->steps[i - 1])).length(), 125.0f) << "leg " << i;
+
+    // The last walk leg is the pipe itself: every gas emitter sits on it.
+    G3D::Vector3 const entrance = End(ev->steps[n - 4]);
+    for (auto const& g : kGasEmitters)
+        EXPECT_LT(DistToSegment2d({g[0], g[1], g[2]}, entrance, End(lip)), 8.0f)
+            << "emitter (" << g[0] << ", " << g[1] << ") off the tunnel leg";
+}
+
+// A forty-bot chain over a ~300yd walk: released a second apart and given 90s
+// after the leader lands before the stragglers are teleported, instead of the
+// five-man stepping-stone defaults (8s, 20s).
+TEST(DcNaxxramasTest, ToxicTunnelReleasesTheRaidQuickly)
+{
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kToxicTunnelEvent);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(DcPartyWideChain::SpacingMs(*ev), 1000u);
+    EXPECT_EQ(DcPartyWideChain::StragglerMs(*ev), 90000u);
+    // 39 followers released 1s apart all start well inside the window.
+    EXPECT_LT(39u * DcPartyWideChain::SpacingMs(*ev), DcPartyWideChain::StragglerMs(*ev) - 45000u);
+}
+
+TEST(DcPartyWideChainTest, SpacingAndStragglerWindowDefaultWhenUnset)
+{
+    DungeonEvent ev;
+    EXPECT_EQ(DcPartyWideChain::SpacingMs(ev), DcPartyWideChain::DC_CHAIN_SPACING_MS);
+    EXPECT_EQ(DcPartyWideChain::StragglerMs(ev), DcPartyWideChain::DC_CHAIN_STRAGGLER_MS);
+    DungeonEvent const built = EventBuilder(kMap, 99, "t").ChainSpacing(250).StragglerWindow(5000).Build();
+    EXPECT_EQ(DcPartyWideChain::SpacingMs(built), 250u);
+    EXPECT_EQ(DcPartyWideChain::StragglerMs(built), 5000u);
+
+    // The release rule reads the event's spacing.
+    DcChainRelease::Ahead ahead;
+    ahead.known = true;
+    ahead.startedMs = 1000;
+    EXPECT_FALSE(DcChainRelease::MayStart(ahead, 5, 1249, DcPartyWideChain::SpacingMs(built)));
+    EXPECT_TRUE(DcChainRelease::MayStart(ahead, 5, 1250, DcPartyWideChain::SpacingMs(built)));
+}
+
+// The escort generator turns a two-point path into a PATHED MoveTo, which would
+// clamp a raw glide back onto the navmesh. A two-point raw window gets its
+// midpoint, so it is still driven verbatim.
+TEST(DcRawPathDriveTest, TwoPointWindowStaysRaw)
+{
+    G3D::Vector3 const pos(0.0f, 0.0f, 10.0f);
+    std::vector<G3D::Vector3> const one = {{4.0f, 0.0f, 12.0f}};
+    auto const w = DcRawPathDrive::Window(one, 0, pos, 30);
+    ASSERT_EQ(w.size(), 3u);
+    EXPECT_TRUE(w[0] == pos);
+    EXPECT_TRUE(w[1] == G3D::Vector3(2.0f, 0.0f, 11.0f));
+    EXPECT_TRUE(w[2] == one[0]);
+
+    // The same when the cursor is on the last point of a longer path.
+    std::vector<G3D::Vector3> const three = {{1, 0, 10}, {2, 0, 10}, {6, 0, 10}};
+    auto const tail = DcRawPathDrive::Window(three, 2, pos, 30);
+    ASSERT_EQ(tail.size(), 3u);
+    EXPECT_TRUE(tail[1] == G3D::Vector3(3.0f, 0.0f, 10.0f));
+
+    // Longer windows are left alone, and the cap holds.
+    auto const all = DcRawPathDrive::Window(three, 0, pos, 30);
+    ASSERT_EQ(all.size(), 4u);
+    EXPECT_TRUE(all[1] == three[0]);
+    EXPECT_EQ(DcRawPathDrive::Window(three, 0, pos, 3).size(), 3u);
 }

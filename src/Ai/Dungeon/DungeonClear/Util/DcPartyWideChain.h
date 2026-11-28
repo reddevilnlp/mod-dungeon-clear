@@ -118,6 +118,18 @@ namespace DcPartyWideChain
     // The time-spacing fallback of the release rule.
     constexpr uint32 DC_CHAIN_SPACING_MS = 8000;
 
+    // PURE: the event's own release spacing / straggler window, else the
+    // defaults above (DungeonEvent::chainSpacingMs / chainStragglerMs).
+    inline uint32 SpacingMs(DungeonEvent const& ev)
+    {
+        return ev.chainSpacingMs ? ev.chainSpacingMs : DC_CHAIN_SPACING_MS;
+    }
+
+    inline uint32 StragglerMs(DungeonEvent const& ev)
+    {
+        return ev.chainStragglerMs ? ev.chainStragglerMs : DC_CHAIN_STRAGGLER_MS;
+    }
+
     // PURE: is the event's fall volume ARMED on `stepIndex`? Only from the
     // chain's first off-mesh hop (a Jump, or a land RawPath) onward. The steps
     // before it are the approach, and an approach may legitimately run through

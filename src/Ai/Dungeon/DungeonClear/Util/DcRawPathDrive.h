@@ -104,6 +104,23 @@ namespace DcRawPathDrive
         d.verdict = splineRunning ? Verdict::InFlight : Verdict::Issue;
         return d;
     }
+
+    // The spline window for an Issue: [live pos, pts[cursor..]], at most
+    // `maxPoints` long. A raw leg must stay raw, but the escort generator turns a
+    // TWO-point path into MoveTo(generatePath = true), which clamps the bot back
+    // to the navmesh: a glide out over a drop would walk back to the lip and
+    // wedge. A two-point window therefore gets its midpoint inserted.
+    inline std::vector<G3D::Vector3> Window(std::vector<G3D::Vector3> const& pts, std::uint32_t cursor,
+                                            G3D::Vector3 const& pos, std::size_t maxPoints)
+    {
+        std::vector<G3D::Vector3> out;
+        out.push_back(pos);
+        for (std::size_t i = cursor; i < pts.size() && out.size() < maxPoints; ++i)
+            out.push_back(pts[i]);
+        if (out.size() == 2)
+            out.insert(out.begin() + 1, (out.front() + out.back()) * 0.5f);
+        return out;
+    }
 }
 
 #endif  // _PLAYERBOT_DCRAWPATHDRIVE_H

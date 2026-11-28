@@ -258,7 +258,8 @@ namespace
     // The LEADER has reached the end of a PARTY-WIDE movement step. Any step but
     // the chain's last is simply Done — the followers run their own chains. The
     // last one waits (Running) until every alive bot follower's chain is done
-    // or DC_CHAIN_STRAGGLER_MS has passed since the leader arrived, then pulls
+    // or the event's straggler window (DcPartyWideChain::StragglerMs) has passed
+    // since the leader arrived, then pulls
     // whoever is still short across to the landing (the one place the teleport
     // survives in a party-wide event) and marks their chains finished so a
     // pulled bot does not keep driving a chain it was lifted off.
