@@ -70,6 +70,28 @@ struct DcTestExtra
     bool numeric = false;
 };
 
+// A bot the lane crossing drives (Util/DcLaneCrossing), and the gate it holds
+// at or is on its way to, as an index into the row's gate chain.
+struct DcLaneCrossingMember
+{
+    ObjectGuid guid;
+    int gate = 0;
+};
+
+// The leader's half of a lane crossing. Active while `instanceId` is set.
+struct DcLaneCrossingRun
+{
+    uint32 instanceId = 0;      // the instance it runs in (0 = no crossing)
+    uint32 row = 0;             // DcLaneCrossingRegistry::At index
+    int    dir = 1;             // +1 walks the gates in table order, -1 backwards
+    uint32 startedMs = 0;
+    uint32 lastProgressMs = 0;  // last launch (the no-progress pause clock)
+    uint32 rosterMs = 0;        // last roster refresh
+    uint32 waitLogMs = 0;       // last "waiting" line
+    std::vector<DcLaneCrossingMember> members;
+    std::string waitingFor;     // why the last member that could not go waited
+};
+
 struct DcRunState
 {
     // === run session — cleared by Reset() (dc on / dc off / death / all-cleared) ===
@@ -314,6 +336,15 @@ struct DcRunState
     // LATCHES (the verdict keeps reporting the hold so the leg keeps walking), so
     // this is what makes the WARN fire once per release instead of once per tick.
     bool   transitHoldTimedOut = false;
+
+    // --- the lane crossing (Util/DcLaneCrossing) -----------------------------
+    // The leader's crossing, if one runs. Each driven bot also carries the
+    // leader's guid (read by the multiplier to hold it) and the id of the spline
+    // the crossing launched on it (so nothing stops a bot halfway over a lane).
+    DcLaneCrossingRun laneCrossing;
+    uint32     laneCrossingDoneMs = 0;  // when the leader's last crossing ended
+    ObjectGuid laneCrossingOwner;
+    uint32     laneCrossingSpline = 0;
 
     // --- an event's pack leash (DungeonEvent::packLeash) --------------------
     // The two clocks DcPackLeash::Decide carries across ticks: when the current

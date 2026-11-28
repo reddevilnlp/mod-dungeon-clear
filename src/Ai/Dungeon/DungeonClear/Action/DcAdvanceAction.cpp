@@ -64,6 +64,7 @@
 #include "DcActionShared.h"
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcBreadcrumb.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcLaneCrossing.h"
 
 using namespace DcActionShared;
 
@@ -2155,6 +2156,14 @@ bool DungeonClearAdvanceAction::Execute(Event /*event*/)
     if (PullOwnsTheTank(bot, context, "advance"))
         return false;
 
+    // LANE-CROSSING guard. While the crossing drives the group the map script
+    // moves every member; the leader's advance must not lay a route over it.
+    if (DcLaneCrossing::Drives(botAI))
+    {
+        ClearStall(context);
+        return true;
+    }
+
     // ENCOUNTER-HOLD guard. Blackwing Lair, phase 1: the moment Grethok's anchor
     // clears, the next boss is Razorgore — and Razorgore is being walked egg to
     // egg by our own runner. Everything below treats a live boss as a thing to
@@ -2398,6 +2407,12 @@ bool DungeonClearAdvanceAction::Execute(Event /*event*/)
             return DoOffPathRebuild(st) == Step::ReturnTrue;
         return DoLongPathUnreachable(st) == Step::ReturnTrue;
     }
+
+    // A route that walks into a registered lane corridor (Naxxramas' Living
+    // Poisons) hands the group to the timed crossing; the advance resumes on a
+    // fresh route from the far side. See DcLaneCrossing.
+    if (DcLaneCrossing::TryBegin(botAI, path, follower))
+        return true;
 
     // --- Tier C: the hop cluster. One NextHop call advances the follower cursor,
     // so the resulting hop is carried through in st (never recomputed). ---

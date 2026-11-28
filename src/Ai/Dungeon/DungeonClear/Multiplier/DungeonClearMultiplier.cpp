@@ -26,6 +26,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcLyceumCloseUpDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcOculusPlan.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyWideChain.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcLaneCrossing.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcSmartRest.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearUtil.h"
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
@@ -303,12 +304,36 @@ static bool ChaseWakesSleepingRoomBoss(Player* bot, AiObjectContext* context, Ac
         chaseEnd, DcEngageGeometry::RoomAggroSphereRadius(tank, boss), boss->IsInCombat());
 }
 
+// A lane crossing (DcLaneCrossing) owns where its members stand. A bot riding a
+// timed leg runs nothing but DC's own bookkeeping until the spline lands: any
+// other movement, a cast, a sit-down, would break the timing the forecast
+// cleared. A member parked at a gate, out of combat, keeps still the same way;
+// it may still heal, buff and fight back. Returns 1 when the crossing has no
+// say over `action`.
+static float LaneCrossingClamp(PlayerbotAI* botAI, Action* action, std::string const& name, bool combat)
+{
+    DcLaneCrossing::Hold const hold = DcLaneCrossing::HoldOf(botAI);
+    if (hold == DcLaneCrossing::Hold::Riding)
+        return name.rfind("dc ", 0) == 0 ? 1.0f : 0.0f;
+    if (hold != DcLaneCrossing::Hold::Member || combat)
+        return 1.0f;
+    if (name == "dungeon clear advance")
+        return 1.0f;
+    if (dynamic_cast<MovementAction*>(action) || name == "food" || name == "drink" || name == "loot" ||
+        name == "open loot" || name == "dungeon clear recover stranded")
+        return 0.0f;
+    return 1.0f;
+}
+
 float DungeonClearMultiplier::GetValue(Action* action)
 {
     if (!action || !botAI || !bot)
         return 1.0f;
 
     std::string const& name = action->getName();
+
+    if (float const clamp = LaneCrossingClamp(botAI, action, name, false); clamp != 1.0f)
+        return clamp;
 
     if (float const clamp = RazorgorePossessionClamp(bot, name); clamp != 1.0f)
         return clamp;
@@ -521,6 +546,10 @@ float DungeonClearCombatMultiplier::GetValue(Action* action)
         return 1.0f;
 
     std::string const& name = action->getName();
+
+    // Only a bot riding a timed lane leg is held in combat; see LaneCrossingClamp.
+    if (float const clamp = LaneCrossingClamp(botAI, action, name, true); clamp != 1.0f)
+        return clamp;
 
     // Threat lead, combat engine. The non-combat multiplier can only hold the
     // OPENER; once a follower is fighting, every damage action (rotation, Frost

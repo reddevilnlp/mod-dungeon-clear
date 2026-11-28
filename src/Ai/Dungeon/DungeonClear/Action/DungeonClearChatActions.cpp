@@ -36,6 +36,7 @@
 #include "Ai/Dungeon/DungeonClear/Value/DungeonClearStateValues.h"
 #include "Playerbots.h"
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcLaneCrossing.h"
 
 namespace
 {
@@ -144,7 +145,9 @@ namespace
     // slot on the next tick.
     void HaltAllMovement(Player* bot)
     {
-        if (!bot)
+        // A bot over a Living Poison lane finishes its timed leg: stopped there
+        // it stands in the next walker's path. See DcLaneCrossing.
+        if (!bot || DcLaneCrossing::OnCrossingSpline(bot))
             return;
         if (MotionMaster* mm = bot->GetMotionMaster())
             mm->Clear();
