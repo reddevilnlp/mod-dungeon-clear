@@ -21,6 +21,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcStatusPublisher.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcStrandedDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
+#include "Ai/Dungeon/DungeonClear/Util/DungeonClearMath.h"
 
 #include <cmath>
 #include <optional>
@@ -316,11 +317,12 @@ namespace DcStrandedRecovery
 
             // Fan the strays out a little around the tank so they don't stack on
             // one point, and drop any stale follow spline that would otherwise drag
-            // them straight back toward wherever they were stuck.
-            float const angle = leader->GetOrientation() + static_cast<float>(moved) * 0.7f;
-            float const off = 1.5f + 0.5f * static_cast<float>(moved);
-            float const tx = lx + std::cos(angle) * off;
-            float const ty = ly + std::sin(angle) * off;
+            // them straight back toward wherever they were stuck. Compact at raid
+            // size — see DungeonClearMath::RelocationFanOffset.
+            float dx = 0.0f, dy = 0.0f;
+            DungeonClearMath::RelocationFanOffset(moved, leader->GetOrientation(), dx, dy);
+            float const tx = lx + dx;
+            float const ty = ly + dy;
 
             member->GetMotionMaster()->Clear();
             member->NearTeleportTo(tx, ty, lz, member->GetOrientation(),

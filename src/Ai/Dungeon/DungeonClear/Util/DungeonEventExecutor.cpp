@@ -46,6 +46,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcBreathProvision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyWideChain.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcCombatFlag.h"
+#include "Ai/Dungeon/DungeonClear/Util/DungeonClearMath.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRezRecovery.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcStatusPublisher.h"
@@ -241,11 +242,12 @@ namespace
             // coords could scatter the followers back at the checkpoint. (For Jump /
             // DropInHole the leader is already physically on the landing, so this is
             // the same point.) Drop any stale follow spline first so it can't drag
-            // them back toward the lip.
-            float const angle = leader->GetOrientation() + static_cast<float>(idx) * 0.7f;
-            float const off = 1.5f + 0.5f * static_cast<float>(idx);
-            float const tx = lx + std::cos(angle) * off;
-            float const ty = ly + std::sin(angle) * off;
+            // them back toward the lip. The fan stays compact at raid size — see
+            // DungeonClearMath::RelocationFanOffset.
+            float dx = 0.0f, dy = 0.0f;
+            DungeonClearMath::RelocationFanOffset(idx, leader->GetOrientation(), dx, dy);
+            float const tx = lx + dx;
+            float const ty = ly + dy;
 
             member->GetMotionMaster()->Clear();
             member->NearTeleportTo(tx, ty, lz, member->GetOrientation(),
@@ -1172,24 +1174,33 @@ StepResult DungeonEventExecutor::RunStep(Player* bot, AiObjectContext* context,
             // REQUIRED event and end the run. Still bounded, because a fight that
             // genuinely cannot be finished at the checkpoint must not hold the
             // run to the no-progress watchdog: past the bound, relocate anyway
-            // and let DropCombatLeftBehind clean up.
-            if (DcCombatFlag::AnyPartyHeldByLiveEnemy(bot, DC_FIGHT_HOLDER_RADIUS))
+            // and let DropCombatLeftBehind clean up. The bound is spent ONCE per
+            // fight: a leader that still has to walk to the checkpoint after it
+            // ran out walks and fires, rather than waiting the bound out again
+            // (see DungeonClearMath::RelocationCombatHold).
             {
-                if (!prog.relocationCombatHoldMs)
-                    prog.relocationCombatHoldMs = nowMs;
-                if (getMSTimeDiff(prog.relocationCombatHoldMs, nowMs) < DC_RELOCATION_COMBAT_HOLD_MS)
+                uint32 const holdStartMs = prog.relocationCombatHoldMs;
+                switch (DungeonClearMath::RelocationCombatHold(
+                    DcCombatFlag::AnyPartyHeldByLiveEnemy(bot, DC_FIGHT_HOLDER_RADIUS), nowMs,
+                    DC_RELOCATION_COMBAT_HOLD_MS, prog.relocationCombatHoldMs,
+                    prog.relocationCombatHoldSpent))
                 {
-                    prog.stepStartMs = nowMs;
-                    prog.progressMs = nowMs;
-                    return StepResult::Running;
+                    case DungeonClearMath::RelocationHoldVerdict::Wait:
+                        prog.stepStartMs = nowMs;
+                        prog.progressMs = nowMs;
+                        return StepResult::Running;
+                    case DungeonClearMath::RelocationHoldVerdict::Expired:
+                        LOG_INFO("playerbots.dungeonclear",
+                                 "[dungeon-clear] {}: party still fighting after {} ms at the "
+                                 "relocation checkpoint -> teleporting anyway and dropping the "
+                                 "leftover combat",
+                                 bot->GetName(), getMSTimeDiff(holdStartMs, nowMs));
+                        break;
+                    case DungeonClearMath::RelocationHoldVerdict::Proceed:
+                    case DungeonClearMath::RelocationHoldVerdict::Spent:
+                        break;
                 }
-                LOG_INFO("playerbots.dungeonclear",
-                         "[dungeon-clear] {}: party still fighting after {} ms at the "
-                         "relocation checkpoint -> teleporting anyway and dropping the "
-                         "leftover combat",
-                         bot->GetName(), getMSTimeDiff(prog.relocationCombatHoldMs, nowMs));
             }
-            prog.relocationCombatHoldMs = 0;
             // The at-objective Hold keeps the leader on the checkpoint; with a
             // generous gate radius the objective's own arrival always satisfies this,
             // so the teleport never fires from mid-ramp. (Reached only if combat
@@ -1204,6 +1215,8 @@ StepResult DungeonEventExecutor::RunStep(Player* bot, AiObjectContext* context,
                 HopTo(bot, step.x, step.y, step.z);
                 return StepResult::Running;
             }
+            prog.relocationCombatHoldMs = 0;
+            prog.relocationCombatHoldSpent = false;
             RelocateParty(bot, context, step.landX, step.landY, step.landZ);
             LOG_DEBUG("playerbots.dungeonclear",
                       "[dungeon-clear] {} TeleportParty: ({:.1f},{:.1f},{:.1f}) -> "

@@ -1796,6 +1796,91 @@ namespace DungeonClearMath
         }
         return std::sqrt((endX - bossX) * (endX - bossX) + (endY - bossY) * (endY - bossY));
     }
+
+    // "Is any party member held by a live enemy?", over `count` members, with a
+    // cost cap. `flagged(i)` is the CHEAP read (alive and combat-flagged);
+    // `held(i)` the expensive one (a pathfind per combat reference). Only flagged
+    // members count toward `maxScans`: an unflagged member cannot be held, costs
+    // nothing to rule out, and counting it made the cap answer "held" for every
+    // party bigger than `maxScans` + 1, fight or no fight. Live on Naxxramas 40
+    // (run 3, 2026-11-29): with 39 bots every scan passed member 12 and returned
+    // TRUE, so the Arachnid Quarter portal sat out two full 60s relocation combat
+    // holds with nothing alive in the room. Past the cap, flagged members still
+    // answer "held" — the conservative direction every caller wants.
+    template <typename Flagged, typename Held>
+    inline bool AnyMemberHeldWithinScanCap(std::size_t count, Flagged flagged, Held held,
+                                           int maxScans)
+    {
+        int scanned = 0;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (!flagged(i))
+                continue;
+            if (++scanned > maxScans)
+                return true;
+            if (held(i))
+                return true;
+        }
+        return false;
+    }
+
+    // The one-way relocation's combat hold (TeleportParty). Feed it every tick
+    // the step runs; `sinceMs` is the caller's persisted hold start (0 = not
+    // holding), `spent` whether the bound has already run out on this hold.
+    enum class RelocationHoldVerdict
+    {
+        Proceed,  // no fight: relocate (and clear the hold)
+        Wait,     // a fight, inside the bound: hold
+        Expired,  // the bound ran out THIS tick: relocate anyway, log once
+        Spent     // the bound ran out earlier and the fight is still on: relocate
+    };
+
+    // A spent bound STAYS spent while the fight lasts. Resetting it the moment
+    // it expired re-armed a fresh full hold on the very next tick whenever the
+    // relocation could not fire at once (the leader still walking to the
+    // checkpoint): run 3 on Naxxramas 40 waited 60s, walked to the portal, then
+    // waited another 60s. Only a tick with no fight clears it, so a NEW fight
+    // later in the same step still gets its whole bound.
+    inline RelocationHoldVerdict RelocationCombatHold(bool held, uint32_t nowMs, uint32_t boundMs,
+                                                      uint32_t& sinceMs, bool& spent)
+    {
+        if (!held)
+        {
+            sinceMs = 0;
+            spent = false;
+            return RelocationHoldVerdict::Proceed;
+        }
+        if (spent)
+            return RelocationHoldVerdict::Spent;
+        if (!sinceMs)
+            sinceMs = nowMs ? nowMs : 1;  // 0 means "not holding"
+        // Wrapping ms-time difference; a start 1ms "ahead" (the now == 0 case
+        // above) reads as just started, not as 49 days.
+        uint32_t const elapsed = nowMs - sinceMs;
+        if (elapsed > 0x80000000u || elapsed < boundMs)
+            return RelocationHoldVerdict::Wait;
+        spent = true;
+        return RelocationHoldVerdict::Expired;
+    }
+
+    // Where the `idx`-th bot lands when a whole party is relocated onto one
+    // point: a sunflower (golden-angle) spiral, radius growing with sqrt(idx),
+    // so the disc stays compact at any party size. The old linear spiral
+    // (1.5 + 0.5 * idx yd) was fine for a 5-man but put a 40-man raid's last
+    // bots ~20yd out — off the Naxxramas hub's platform, onto the floor below,
+    // where the tank's spread gate waited on them ("out of range") for 20s
+    // after the wing portal. 39 bots now fit inside ~6.5yd; a 5-man lands where
+    // it always did (1.5 .. 2.9yd).
+    inline void RelocationFanOffset(uint32_t idx, float baseAngle, float& dx, float& dy)
+    {
+        constexpr float kGoldenAngle = 2.39996323f;
+        constexpr float kInner = 1.5f;
+        constexpr float kStep = 0.8f;
+        float const r = kInner + kStep * std::sqrt(static_cast<float>(idx));
+        float const a = baseAngle + kGoldenAngle * static_cast<float>(idx);
+        dx = std::cos(a) * r;
+        dy = std::sin(a) * r;
+    }
 }
 
 #endif

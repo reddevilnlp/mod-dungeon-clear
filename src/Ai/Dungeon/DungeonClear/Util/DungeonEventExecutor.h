@@ -85,8 +85,12 @@ struct DungeonEventProgress
     // still holding combat references nobody can walk back to — the bots then
     // try. The gate reads AnyPartyHeldByLiveEnemy, so a phantom flag never arms
     // it at all; this bounds a real fight that cannot be finished at the
-    // checkpoint. 0 => not waiting.
+    // checkpoint. 0 => not waiting. `relocationCombatHoldSpent` keeps a bound
+    // that ran out spent until the fight ends (DungeonClearMath::
+    // RelocationCombatHold), so a leader still walking to the checkpoint is not
+    // handed a second full hold.
     uint32 relocationCombatHoldMs{0};
+    bool   relocationCombatHoldSpent{false};
 
     // Drive-log throttle: the per-tick step line is logged only on a transition
     // (step or result change) or every kLogHeartbeatMs while Running, so a long
@@ -118,6 +122,8 @@ struct DungeonEventProgress
         progressMs = now;
         escortProgressMs = 0;
         escortCombatWedgeMs = 0;
+        relocationCombatHoldMs = 0;
+        relocationCombatHoldSpent = false;
     }
 
     void Reset()
@@ -133,6 +139,7 @@ struct DungeonEventProgress
         escortProgressMs = 0;
         escortCombatWedgeMs = 0;
         relocationCombatHoldMs = 0;
+        relocationCombatHoldSpent = false;
         lastLoggedStep = -1;
         lastLoggedResult = -1;
         lastLogMs = 0;

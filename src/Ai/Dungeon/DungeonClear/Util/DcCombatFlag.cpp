@@ -292,25 +292,27 @@ namespace DcCombatFlag
             Group* group = bot->GetGroup();
             if (!group)
                 return false;
-            // Cap the per-tick cost at raid scale: past this many members
-            // scanned without finding a holder, answer TRUE — the conservative
-            // direction for every caller (the rez release and the phantom
-            // hatch both treat "held" as "do not act yet"), and 12 members is
-            // already far beyond what a real all-clear needs to prove in one
-            // tick; the next tick re-asks with a fresh memo.
+            // Cap the per-tick cost at raid scale: past this many COMBAT-FLAGGED
+            // members scanned without finding a holder, answer TRUE — the
+            // conservative direction for every caller (the rez release, the
+            // phantom hatch and the relocation hold all treat "held" as "do not
+            // act yet"); the next tick re-asks with a fresh memo. Members out of
+            // combat are ruled out by a flag read and do not count — see
+            // DungeonClearMath::AnyMemberHeldWithinScanCap for the raid that
+            // counting them stalled.
             constexpr int kMaxMemberScans = 12;
-            int scanned = 0;
+            std::vector<Player*> members;
             for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
             {
                 Player* member = ref->GetSource();
-                if (!member || member == bot || member->GetMapId() != bot->GetMapId())
-                    continue;
-                if (++scanned > kMaxMemberScans)
-                    return true;
-                if (IsHeldByLiveEnemy(member, radius))
-                    return true;
+                if (member && member != bot && member->GetMapId() == bot->GetMapId())
+                    members.push_back(member);
             }
-            return false;
+            return DungeonClearMath::AnyMemberHeldWithinScanCap(
+                members.size(),
+                [&](std::size_t i) { return members[i]->IsAlive() && members[i]->IsInCombat(); },
+                [&](std::size_t i) { return IsHeldByLiveEnemy(members[i], radius); },
+                kMaxMemberScans);
         };
         bool const held = compute();
         if (memo)

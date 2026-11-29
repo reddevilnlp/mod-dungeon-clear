@@ -3680,3 +3680,94 @@ TEST(DungeonClearLeaderAssistTest, GroupmateFallbackHasHysteresis)
     // A real round-the-corner distance walks again.
     EXPECT_FALSE(DungeonClearMath::LeaderAssistFallbackYields(15.1f, true, in, out));
 }
+
+// AnyPartyHeldByLiveEnemy's raid-scale cost cap. Naxxramas 40 run 3: 39 bots, the
+// fight over, nobody flagged — and the old cap (counting every member) answered
+// "held" at member 13, so the Arachnid Quarter portal sat out two 60s holds.
+TEST(DungeonClearRelocationHoldTest, ScanCapCountsOnlyFlaggedMembers)
+{
+    int heldProbes = 0;
+    auto none = [](std::size_t) { return false; };
+    auto probe = [&](std::size_t) { ++heldProbes; return false; };
+    // 39 members, none flagged: clear, and not one expensive probe.
+    EXPECT_FALSE(DungeonClearMath::AnyMemberHeldWithinScanCap(39, none, probe, 12));
+    EXPECT_EQ(heldProbes, 0);
+
+    // A handful flagged with nothing on them: probed, still clear.
+    auto someFlagged = [](std::size_t i) { return i % 10 == 0; };  // 4 of 39
+    EXPECT_FALSE(DungeonClearMath::AnyMemberHeldWithinScanCap(39, someFlagged, probe, 12));
+    EXPECT_EQ(heldProbes, 4);
+
+    // A real holder anywhere in the raid is found.
+    auto heldAt30 = [](std::size_t i) { return i == 30; };
+    auto all = [](std::size_t) { return true; };
+    EXPECT_TRUE(DungeonClearMath::AnyMemberHeldWithinScanCap(39, heldAt30, heldAt30, 12));
+
+    // Past the cap of FLAGGED members it stays conservative.
+    EXPECT_TRUE(DungeonClearMath::AnyMemberHeldWithinScanCap(39, all, none, 12));
+    EXPECT_FALSE(DungeonClearMath::AnyMemberHeldWithinScanCap(12, all, none, 12));
+}
+
+// The relocation combat hold is spent once per fight. Run 3 expired its 60s hold
+// with the leader 44yd from the portal; the reset re-armed a second full hold on
+// the next tick while it walked there.
+TEST(DungeonClearRelocationHoldTest, SpentBoundDoesNotReArmWhileTheFightLasts)
+{
+    using V = DungeonClearMath::RelocationHoldVerdict;
+    uint32_t since = 0;
+    bool spent = false;
+    uint32_t const bound = 60000;
+
+    EXPECT_EQ(DungeonClearMath::RelocationCombatHold(true, 1000, bound, since, spent), V::Wait);
+    EXPECT_EQ(since, 1000u);
+    EXPECT_EQ(DungeonClearMath::RelocationCombatHold(true, 60999, bound, since, spent), V::Wait);
+    EXPECT_EQ(DungeonClearMath::RelocationCombatHold(true, 61000, bound, since, spent), V::Expired);
+    // Still "fighting" while the leader walks to the checkpoint: no second hold.
+    EXPECT_EQ(DungeonClearMath::RelocationCombatHold(true, 61500, bound, since, spent), V::Spent);
+    EXPECT_EQ(DungeonClearMath::RelocationCombatHold(true, 125000, bound, since, spent), V::Spent);
+
+    // The fight ends: cleared, and a later fight gets its whole bound again.
+    EXPECT_EQ(DungeonClearMath::RelocationCombatHold(false, 126000, bound, since, spent), V::Proceed);
+    EXPECT_EQ(since, 0u);
+    EXPECT_FALSE(spent);
+    EXPECT_EQ(DungeonClearMath::RelocationCombatHold(true, 130000, bound, since, spent), V::Wait);
+}
+
+TEST(DungeonClearRelocationHoldTest, NoFightNeverHolds)
+{
+    uint32_t since = 0;
+    bool spent = false;
+    EXPECT_EQ(DungeonClearMath::RelocationCombatHold(false, 5000, 60000, since, spent),
+              DungeonClearMath::RelocationHoldVerdict::Proceed);
+    // A hold that starts at ms-time 0 is still a hold.
+    EXPECT_EQ(DungeonClearMath::RelocationCombatHold(true, 0, 60000, since, spent),
+              DungeonClearMath::RelocationHoldVerdict::Wait);
+    EXPECT_NE(since, 0u);
+}
+
+// A relocated raid lands in a compact disc. The old linear spiral put the 39th bot
+// 20.5yd out — off the Naxxramas hub platform after the wing portal.
+TEST(DungeonClearRelocationHoldTest, FanStaysCompactAtRaidSize)
+{
+    float maxR = 0.0f;
+    for (uint32_t i = 0; i < 39; ++i)
+    {
+        float dx = 0.0f, dy = 0.0f;
+        DungeonClearMath::RelocationFanOffset(i, 0.0f, dx, dy);
+        float const r = std::sqrt(dx * dx + dy * dy);
+        EXPECT_GE(r, 1.49f);
+        maxR = std::max(maxR, r);
+    }
+    EXPECT_LT(maxR, 7.0f);
+
+    // A 5-man lands where it always did, a couple of yards out.
+    float dx = 0.0f, dy = 0.0f;
+    DungeonClearMath::RelocationFanOffset(3, 0.0f, dx, dy);
+    EXPECT_LT(std::sqrt(dx * dx + dy * dy), 3.0f);
+
+    // Neighbours are not stacked on one point.
+    float ax = 0.0f, ay = 0.0f, bx = 0.0f, by = 0.0f;
+    DungeonClearMath::RelocationFanOffset(20, 0.0f, ax, ay);
+    DungeonClearMath::RelocationFanOffset(21, 0.0f, bx, by);
+    EXPECT_GT(std::hypot(ax - bx, ay - by), 1.0f);
+}
