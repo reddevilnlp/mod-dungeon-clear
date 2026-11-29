@@ -145,6 +145,31 @@ namespace
         return DcZoneLine::WouldCrossTheLine(bot, c.GetPositionX(), c.GetPositionY(),
                                              c.GetPositionZ());
     }
+
+    // True when the point touches liquid (swimming or standing on its surface).
+    // The navmesh meshes pool surfaces, so a slot fanned off a dry camp on a
+    // shoreline snaps onto the pool as readily as onto the floor.
+    bool PointInLiquid(Player* bot, Position const& p)
+    {
+        Map* const map = bot->GetMap();
+        if (!map)
+            return false;
+        LiquidData const& liquid =
+            map->GetLiquidData(bot->GetPhaseMask(), p.GetPositionX(), p.GetPositionY(),
+                               p.GetPositionZ(), bot->GetCollisionHeight(), {});
+        return (liquid.Status & MAP_LIQUID_STATUS_IN_CONTACT) != 0;
+    }
+
+    // A slot fanned or projected off a dry camp that lands in liquid falls back to
+    // the camp. Live, Naxxramas 40 before Patchwerk: the camp sat on the edge of a
+    // slime pool, the outer-ring slots snapped onto it, and each follower ran
+    // "move out of damaging liquid" and hold-at-camp walked it back in. The slime
+    // kept the party below the rest floors, so the tank yielded "party not ready"
+    // for 700+ ticks and the run never moved on.
+    bool SlotLeavesDryCamp(Player* bot, Position const& camp, Position const& slot)
+    {
+        return PointInLiquid(bot, slot) && !PointInLiquid(bot, camp);
+    }
 }
 
 Position DcPullPlanner::ComputeCampSlot(Player* bot, Position const& camp)
@@ -219,6 +244,8 @@ Position DcPullPlanner::ComputeCampSlot(Player* bot, Position const& camp)
     // problem than one standing in the aura.
     if (DcHazard::PointIsHot(bot, slot.GetPositionX(), slot.GetPositionY(), slot.GetPositionZ()))
         return camp;
+    if (SlotLeavesDryCamp(bot, camp, slot))
+        return camp;
 
     return slot;
 }
@@ -258,7 +285,10 @@ Position DcPullPlanner::ComputeHealApproach(Player* bot, Unit* healTarget,
         return camp;
 
     G3D::Vector3 const end = gen.GetActualEndPosition();
-    return Position(end.x, end.y, end.z, camp.GetOrientation());
+    Position const approach(end.x, end.y, end.z, camp.GetOrientation());
+    if (SlotLeavesDryCamp(bot, camp, approach))
+        return camp;
+    return approach;
 }
 bool DcPullPlanner::ClassifyPullAdvanced(PlayerbotAI* botAI, Unit* target,
                                         DcPullClassification* out)
