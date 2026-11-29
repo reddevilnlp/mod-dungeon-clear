@@ -227,6 +227,14 @@ struct DcRunState
     uint32 musterArmedMs = 0;         // getMSTime() the muster armed for this boss
     uint32 musterRebuffIssuedMs = 0;  // getMSTime() the rebuff round was issued
     bool   musterRestOverride = false;
+    // The gap re-arm (DcRaidMusterDecision::ShouldRearm): the last tick the
+    // muster was asked, and how many times it has started over for this boss.
+    uint32 musterLastEvalMs = 0;
+    uint8  musterRearms = 0;
+    // The rebuff round's outcome measure (DcRaidBuffCoverage): the fewest
+    // (member, buff) pairs seen missing this round, and when that last fell.
+    uint32 musterBuffBestMissing = 0xFFFFFFFFu;
+    uint32 musterBuffImprovedMs = 0;
 
     // === the run's no-progress clocks (leader-owned) ==============================
     // Two failsafes ask "has this run stopped moving?" and both read the same

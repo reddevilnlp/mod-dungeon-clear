@@ -276,6 +276,27 @@ constexpr uint32 DC_NO_REZZER_HOLD_MAX_MS    = 60000;
 // where it will never lift and every second of holding is spent under fire.
 constexpr uint32 DC_REZ_BLOCKED_HOLD_MAX_MS = 20000;
 
+// Raid pre-boss muster (DcRaidMusterDecision / DcRaidMuster).
+//
+// A pre-Ready muster not asked for this long re-arms from Resting: something
+// else held the raid in between (a trash fight, a rez, a straggler), so both
+// its clocks and its picture of the raid are stale. Well above a slow AI tick
+// on a 40-man, well below any real interruption (Loatheb's was 85s). Capped
+// per boss so a gate flickering in front of the muster can never stall a run.
+constexpr uint32 DC_RAID_MUSTER_REARM_GAP_MS = 8000;
+constexpr uint32 DC_RAID_MUSTER_MAX_REARMS = 3;
+// The rebuff round settles on the outcome: Covered once nothing that matters
+// is missing (no sooner than SETTLE after issuing, so instant auras land),
+// Stalled once the missing count has not fallen for STALL. One priest
+// single-target buffing forty lands a buff every GCD, far inside STALL.
+constexpr uint32 DC_RAID_MUSTER_REBUFF_SETTLE_MS = 3000;
+constexpr uint32 DC_RAID_MUSTER_REBUFF_STALL_MS = 8000;
+// A buff with less than this left counts as missing: it would fall off mid-
+// fight, and ForceRebuff refreshes it anyway.
+constexpr uint32 DC_RAID_MUSTER_BUFF_MIN_LEFT_MS = 5 * 60 * 1000;
+// Extra whole-muster ceiling while a healer lies dead in the instance.
+constexpr uint32 DC_RAID_MUSTER_DEAD_HEALER_GRACE_MS = 45000;
+
 // How close an idle hostile has to stand to a corpse for the body to count as
 // unsafe to walk a rezzer to (DcRezDecision::Member::corpseUnsafe). 3D, so a pack
 // one floor below a corpse on the route does not count. Aggro reach for an elite

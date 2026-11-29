@@ -1563,6 +1563,12 @@ DungeonClear.SpectateSpeed = 2.5
 #    raid can stand in front of a boss doing nothing. Lower it if that is still
 #    longer than you want to watch.
 # DungeonClear.RaidMusterTotalTimeoutSecs = 60
+#
+#    While the muster is staging the raid, a bot member still out of range after
+#    this many seconds with no progress is teleported to the tank (the stranded-
+#    member recovery, on a short fuse). Outside the muster the run-wide
+#    StrandedRecoveryNoProgressSecs applies.
+# DungeonClear.RaidMusterStragglerSecs = 15
 
 #    Many more corpses to walk between and drink for after a bad fight — the
 #    5-man budget ends winnable raid recoveries early.

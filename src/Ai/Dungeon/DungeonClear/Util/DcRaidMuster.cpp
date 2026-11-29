@@ -8,16 +8,22 @@
 #include "DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRaidBuffCoverage.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRaidMusterDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcStatusPublisher.h"
+#include "Ai/Dungeon/DungeonClear/Util/DungeonClearTuning.h"
 #include "Group.h"
 #include "Log.h"
 #include "Map.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
+#include "SpellAuras.h"
+#include "SpellInfo.h"
 #include "Timer.h"
+#include <array>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -93,6 +99,138 @@ void CancelRebuffRound(Player* bot)
             memberAI->forceRebuff.End();
     }
 }
+
+// Which buff categories `member` carries with enough time left to last the
+// pull (DcRaidBuffCoverage). One pass over its applied auras.
+std::array<bool, DcRaidBuffCoverage::Count> BuffsCarried(Player* member)
+{
+    std::array<bool, DcRaidBuffCoverage::Count> has{};
+    for (auto const& [spellId, app] : member->GetAppliedAuras())
+    {
+        (void)spellId;
+        Aura const* aura = app ? app->GetBase() : nullptr;
+        SpellInfo const* info = aura ? aura->GetSpellInfo() : nullptr;
+        if (!info || !info->SpellName[0])
+            continue;
+        std::uint8_t const c = DcRaidBuffCoverage::Classify(info->SpellName[0]);
+        if (c >= DcRaidBuffCoverage::Count)
+            continue;
+        int32 const left = aura->GetDuration();
+        if (left < 0 || static_cast<uint32>(left) >= DC_RAID_MUSTER_BUFF_MIN_LEFT_MS)
+            has[c] = true;
+    }
+    return has;
+}
+
+// Comma list of up to `cap` names, "+N more" past it.
+std::string NameList(std::vector<std::string> const& names, std::size_t cap = 4)
+{
+    std::string out;
+    for (std::size_t i = 0; i < names.size() && i < cap; ++i)
+    {
+        if (i)
+            out += ", ";
+        out += names[i];
+    }
+    if (names.size() > cap)
+        out += " +" + std::to_string(names.size() - cap) + " more";
+    return out;
+}
+
+// One walk of the same-map group: everything the muster reads this tick.
+struct MusterSnapshot
+{
+    bool staged = true;
+    bool topped = true;
+    bool rebuffPending = false;
+    bool deadHealer = false;
+    std::vector<std::string> unstaged;      // living bots outside the spread
+    std::vector<std::string> dead;          // corpses on this map
+    std::vector<std::string> rebuffHolders; // bots whose ForceRebuff window is still open
+    DcRaidBuffCoverage::Result buffs;
+};
+
+MusterSnapshot TakeSnapshot(Player* bot, float spread, bool measureBuffs)
+{
+    MusterSnapshot s;
+    Group* group = bot->GetGroup();
+    if (!group)
+        return s;
+
+    std::vector<DcRaidBuffCoverage::Member> recipients;
+    std::array<bool, DcRaidBuffCoverage::Count> casterPresent{};
+    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+    {
+        Player* member = ref->GetSource();
+        if (!member || member->GetMapId() != bot->GetMapId())
+            continue;
+        PlayerbotAI* memberAI = GET_PLAYERBOT_AI(member);
+        bool const isBot = memberAI != nullptr;
+        if (!member->IsAlive())
+        {
+            // Dead members are the rez ladder's (the trigger yields to it while
+            // it works); the muster only remembers them — for the dead-healer
+            // stretch of its ceiling and for the release line.
+            s.dead.push_back(member->GetName());
+            if (PlayerbotAI::IsHeal(member))
+                s.deadHealer = true;
+            continue;
+        }
+
+        // Humans are never gated on for staging, and only held to loose
+        // margins for topping — a muster must not deadlock on a player who is
+        // standing where they mean to stand.
+        float const hpBar = isBot ? 99.0f : 90.0f;
+        float const mpBar = isBot ? 99.0f : 80.0f;
+        if (member->GetHealthPct() < hpBar)
+            s.topped = false;
+        bool const usesMana = member->GetMaxPower(POWER_MANA) > 0;
+        if (usesMana && member->GetPowerPct(POWER_MANA) < mpBar)
+            s.topped = false;
+
+        bool const inSpread = member == bot || bot->GetDistance(member) <= spread;
+        if (isBot)
+        {
+            if (!inSpread)
+            {
+                s.staged = false;
+                s.unstaged.push_back(member->GetName());
+            }
+            if (memberAI->forceRebuff.IsPending())
+            {
+                s.rebuffPending = true;
+                s.rebuffHolders.push_back(member->GetName());
+            }
+        }
+
+        // Buff coverage counts only the staged raid: a member out of range can
+        // neither be buffed nor buff anyone, and the straggler path owns it.
+        if (!measureBuffs || !inSpread)
+            continue;
+        if (isBot)
+            for (std::uint8_t c = 0; c < DcRaidBuffCoverage::Count; ++c)
+                if (member->getClass() == DcRaidBuffCoverage::CasterClass(c))
+                    casterPresent[c] = true;
+        DcRaidBuffCoverage::Member m;
+        m.usesMana = usesMana;
+        m.has = BuffsCarried(member);
+        recipients.push_back(m);
+    }
+    if (measureBuffs)
+        s.buffs = DcRaidBuffCoverage::Measure(recipients, casterPresent);
+    return s;
+}
+
+char const* SettleText(DcRaidMusterDecision::RebuffSettle r)
+{
+    switch (r)
+    {
+        case DcRaidMusterDecision::RebuffSettle::WindowsClosed: return "every bot finished buffing";
+        case DcRaidMusterDecision::RebuffSettle::Covered:       return "raid buffs up";
+        case DcRaidMusterDecision::RebuffSettle::Stalled:       return "remaining buffs stalled, skipped";
+        default:                                                return "pending";
+    }
+}
 }
 
 // Full-stop muster gate: stage the raid at the standoff, top off to full, run
@@ -124,55 +262,81 @@ bool DcRaidMuster::Holds(Player* bot, PlayerbotAI* botAI, AiObjectContext* conte
         run.musterPhaseSinceMs = 0;
         run.musterArmedMs = 0;
         run.musterRebuffIssuedMs = 0;
+        run.musterLastEvalMs = 0;
+        run.musterRearms = 0;
+        run.musterBuffBestMissing = 0xFFFFFFFFu;
+        run.musterBuffImprovedMs = 0;
     }
 
-    // Snapshots. Humans are never gated on for staging, and only held to
-    // loose margins for topping — a muster must not deadlock on a player
-    // who is standing where they mean to stand.
-    bool staged = true;
-    bool topped = true;
-    bool rebuffPending = false;
+    auto const before = static_cast<DcRaidMusterDecision::Phase>(run.musterPhase);
     float const spread = DcSettings::GetFloat(bot, "PartyMaxSpread");
-    if (Group* group = bot->GetGroup())
+    // Buff coverage is only worth measuring while a round is running.
+    MusterSnapshot const snap =
+        TakeSnapshot(bot, spread, before == DcRaidMusterDecision::Phase::Rebuffing);
+
+    // The rebuff round's settle: windows closed, the buffs that matter are up,
+    // or what is left has stopped landing (DcRaidMusterDecision::RebuffSettled).
+    DcRaidMusterDecision::RebuffSettle settle = DcRaidMusterDecision::RebuffSettle::Pending;
+    if (before == DcRaidMusterDecision::Phase::Rebuffing && run.musterRebuffIssuedMs != 0)
     {
-        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        if (snap.buffs.missing < run.musterBuffBestMissing)
         {
-            Player* member = ref->GetSource();
-            if (!member || !member->IsAlive() || member->GetMapId() != bot->GetMapId())
-                continue;
-            PlayerbotAI* memberAI = GET_PLAYERBOT_AI(member);
-            bool const isBot = memberAI != nullptr;
-            float const hpBar = isBot ? 99.0f : 90.0f;
-            float const mpBar = isBot ? 99.0f : 80.0f;
-            if (member->GetHealthPct() < hpBar)
-                topped = false;
-            if (member->GetMaxPower(POWER_MANA) > 0 &&
-                member->GetPowerPct(POWER_MANA) < mpBar)
-                topped = false;
-            if (!isBot)
-                continue;
-            if (member != bot && bot->GetDistance(member) > spread)
-                staged = false;
-            if (memberAI->forceRebuff.IsPending())
-                rebuffPending = true;
+            run.musterBuffBestMissing = snap.buffs.missing;
+            run.musterBuffImprovedMs = now;
         }
+        DcRaidMusterDecision::RebuffInputs r;
+        r.issued = true;
+        r.windowsClosed = !snap.rebuffPending;
+        r.missing = snap.buffs.missing;
+        r.nowMs = now;
+        r.issuedMs = run.musterRebuffIssuedMs;
+        r.lastImprovedMs = run.musterBuffImprovedMs;
+        r.settleMs = DC_RAID_MUSTER_REBUFF_SETTLE_MS;
+        r.stallMs = DC_RAID_MUSTER_REBUFF_STALL_MS;
+        settle = DcRaidMusterDecision::RebuffSettled(r);
     }
 
     DcRaidMusterDecision::Inputs in;
-    in.staged = staged;
-    in.topped = topped;
-    in.rebuffDone = run.musterRebuffIssuedMs != 0 && !rebuffPending;
+    in.staged = snap.staged;
+    in.topped = snap.topped;
+    in.rebuffDone = settle != DcRaidMusterDecision::RebuffSettle::Pending;
     in.nowMs = now;
     in.phaseSinceMs = run.musterPhaseSinceMs;
     in.armedSinceMs = run.musterArmedMs;
     in.restTimeoutMs = DcSettings::GetUInt(bot, "RaidMusterRestTimeoutSecs") * 1000;
     in.rebuffTimeoutMs = DcSettings::GetUInt(bot, "RaidMusterRebuffTimeoutSecs") * 1000;
     in.totalTimeoutMs = DcSettings::GetUInt(bot, "RaidMusterTotalTimeoutSecs") * 1000;
+    in.lastEvalMs = run.musterLastEvalMs;
+    in.rearmGapMs = DC_RAID_MUSTER_REARM_GAP_MS;
+    in.rearms = run.musterRearms;
+    in.maxRearms = DC_RAID_MUSTER_MAX_REARMS;
+    in.deadHealer = snap.deadHealer;
+    in.deadHealerGraceMs = DC_RAID_MUSTER_DEAD_HEALER_GRACE_MS;
 
-    auto const before = static_cast<DcRaidMusterDecision::Phase>(run.musterPhase);
     DcRaidMusterDecision::Verdict const v = DcRaidMusterDecision::Decide(before, in);
+    run.musterLastEvalMs = now;
 
-    if (v.phase != before)
+    if (v.rearmed)
+    {
+        // Started over: every clock re-stamps as if the muster had just armed.
+        // The phase may read Resting -> Resting, so this cannot hang off the
+        // phase-change switch below.
+        uint32 const gap = now - in.lastEvalMs;
+        ++run.musterRearms;
+        run.musterPhase = static_cast<uint8>(v.phase);
+        run.musterPhaseSinceMs = now;
+        run.musterArmedMs = now;
+        run.musterRebuffIssuedMs = 0;
+        run.musterBuffBestMissing = 0xFFFFFFFFu;
+        run.musterBuffImprovedMs = 0;
+        ApplyMusterRestOverride(bot, run);
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] raid muster: re-arming for {} — the raid was held elsewhere for "
+                 "{}ms (fight, rez or straggler); staging and topping off again ({}/{})",
+                 bot->GetName(), next.name, gap, uint32(run.musterRearms),
+                 DC_RAID_MUSTER_MAX_REARMS);
+    }
+    else if (v.phase != before)
     {
         run.musterPhase = static_cast<uint8>(v.phase);
         run.musterPhaseSinceMs = now;
@@ -192,23 +356,41 @@ bool DcRaidMuster::Holds(Player* bot, PlayerbotAI* botAI, AiObjectContext* conte
                 break;
             case DcRaidMusterDecision::Phase::Rebuffing:
                 LOG_INFO("playerbots.dungeonclear",
-                         "[DC:{}] raid muster: {}rebuff round for {}",
+                         "[DC:{}] raid muster: {}rebuff round for {}{}{}",
                          bot->GetName(), v.timedOut ? "(rest timed out) " : "",
-                         next.name);
+                         next.name,
+                         snap.unstaged.empty() ? "" : " — still out of range: ",
+                         NameList(snap.unstaged));
                 break;
             case DcRaidMusterDecision::Phase::Ready:
+            {
                 RetractMusterRestOverride(bot, run);
+                std::string why;
+                if (!v.timedOut)
+                    why = std::string("raid staged, topped and buffed (") +
+                          SettleText(settle) + ")";
+                else if (DcRaidMusterDecision::Expired(now, run.musterArmedMs,
+                                                       DcRaidMusterDecision::EffectiveTotalMs(in)))
+                    why = "muster budget spent; buffs cancelled, going with what we have";
+                else
+                    why = "rebuff timed out; going with what we have";
+                // Say what the pull is going out without, so the next wipe is
+                // readable from this one line.
+                std::string shortfall;
+                if (!snap.dead.empty())
+                    shortfall += " | dead: " + NameList(snap.dead);
+                if (!snap.unstaged.empty())
+                    shortfall += " | out of range: " + NameList(snap.unstaged);
+                std::string const missing = DcRaidBuffCoverage::Describe(snap.buffs);
+                if (!missing.empty())
+                    shortfall += " | buffs missing: " + missing;
+                if (v.timedOut && !snap.rebuffHolders.empty())
+                    shortfall += " | still buffing: " + NameList(snap.rebuffHolders);
                 LOG_INFO("playerbots.dungeonclear",
-                         "[DC:{}] raid muster: {} for {} — releasing the pull",
-                         bot->GetName(),
-                         !v.timedOut ? "raid staged, topped and buffed"
-                         : DcRaidMusterDecision::Expired(now, run.musterArmedMs,
-                                                         in.totalTimeoutMs)
-                             ? "muster budget spent; buffs cancelled, going with "
-                               "what we have"
-                             : "rebuff timed out; going with what we have",
-                         next.name);
+                         "[DC:{}] raid muster: {} for {} — releasing the pull{}",
+                         bot->GetName(), why, next.name, shortfall);
                 break;
+            }
             default:
                 break;
         }
@@ -217,6 +399,8 @@ bool DcRaidMuster::Holds(Player* bot, PlayerbotAI* botAI, AiObjectContext* conte
     {
         IssueRebuffRound(bot);
         run.musterRebuffIssuedMs = now;
+        run.musterBuffBestMissing = 0xFFFFFFFFu;
+        run.musterBuffImprovedMs = 0;
     }
     if (v.cancelRebuff)
         CancelRebuffRound(bot);

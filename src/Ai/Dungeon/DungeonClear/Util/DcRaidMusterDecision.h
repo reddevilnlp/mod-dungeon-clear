@@ -32,6 +32,25 @@
 // any phase and goes straight to Ready. On expiry the muster advances with what
 // it has, cancels any rebuff window still open (verdict.cancelRebuff — buffing
 // must not bleed into the pull), and the verdict says so (announce, never hang).
+//
+// THE BUDGET IS ONLY SPENT WHILE THE MUSTER IS THE THING HOLDING. The glue is
+// asked only on ticks the at-boss trigger reaches it; a trash pack that walks
+// in, a rez the trigger yields to, a straggler the advance gate waits on — all
+// of those stop it being asked, while the clocks keep running. Naxxramas 40,
+// Loatheb (2026-11-29 21:17:31): armed, then 37s of trash, 16s of loot and 30s
+// waiting on a stranded bot; the muster was next asked at 21:19:00, read its
+// 60s ceiling as spent and released the pull with no rest and no buffs at all.
+// So a pre-Ready muster that has not been asked for rearmGapMs RE-ARMS: the
+// raid has fought, died or walked since it was staged, and the gate starts over
+// from Resting with fresh clocks. Bounded by maxRearms per boss, so a gate that
+// flickers forever in front of the muster can never turn that into a deadlock —
+// past the cap a gap is just a gap again and the ceiling stands.
+//
+// A DEAD HEALER BUYS TIME. When the ceiling would release the pull while a
+// healer lies dead in the instance, the ceiling stretches by deadHealerGraceMs —
+// bounded — because a pull without healers is a wipe, and the rez ladder (which
+// the trigger yields to whenever it is working) is the thing that fixes it.
+// Never a deadlock: past the stretched ceiling the pull goes out regardless.
 namespace DcRaidMusterDecision
 {
     enum class Phase : std::uint8_t
@@ -53,6 +72,14 @@ namespace DcRaidMusterDecision
         std::uint32_t restTimeoutMs = 0;   // bound on Resting (0 = none)
         std::uint32_t rebuffTimeoutMs = 0; // bound on Rebuffing (0 = none)
         std::uint32_t totalTimeoutMs = 0;  // bound on the whole muster (0 = none)
+        // Re-arm after a gap (see the header comment).
+        std::uint32_t lastEvalMs = 0;      // DcRunState::musterLastEvalMs (0 = first ask)
+        std::uint32_t rearmGapMs = 0;      // a gap this long re-arms (0 = never)
+        std::uint32_t rearms = 0;          // re-arms already spent on this boss
+        std::uint32_t maxRearms = 0;       // cap on them
+        // Dead-healer stretch of the ceiling.
+        bool          deadHealer = false;      // a healer is dead in the instance
+        std::uint32_t deadHealerGraceMs = 0;   // extra ceiling while one is (0 = none)
     };
 
     struct Verdict
@@ -62,6 +89,7 @@ namespace DcRaidMusterDecision
         bool  beginRebuff = false;   // glue should issue the rebuff round NOW
         bool  cancelRebuff = false;  // glue should CLOSE every open rebuff window NOW
         bool  timedOut = false;      // this advance was a timeout, not success
+        bool  rearmed = false;       // the muster started over (glue re-stamps every clock)
     };
 
     inline bool Expired(std::uint32_t nowMs, std::uint32_t sinceMs, std::uint32_t budgetMs)
@@ -74,6 +102,25 @@ namespace DcRaidMusterDecision
         return Expired(in.nowMs, in.phaseSinceMs, budgetMs);
     }
 
+    // The whole-muster ceiling in force this tick: the configured one, stretched
+    // while a healer lies dead (0 stays "no ceiling").
+    inline std::uint32_t EffectiveTotalMs(Inputs const& in)
+    {
+        if (in.totalTimeoutMs == 0)
+            return 0;
+        return in.totalTimeoutMs + (in.deadHealer ? in.deadHealerGraceMs : 0);
+    }
+
+    // Would this evaluation re-arm a pre-Ready muster? See the header comment.
+    inline bool ShouldRearm(Phase current, Inputs const& in)
+    {
+        if (current != Phase::Resting && current != Phase::Rebuffing)
+            return false;
+        if (in.rearmGapMs == 0 || in.lastEvalMs == 0 || in.rearms >= in.maxRearms)
+            return false;
+        return in.nowMs - in.lastEvalMs >= in.rearmGapMs;
+    }
+
     // One evaluation. The glue calls this only while a raid BOSS engage is
     // imminent (raid map, next anchor is a boss, boss resolved); Idle therefore
     // arms straight into Resting.
@@ -81,10 +128,22 @@ namespace DcRaidMusterDecision
     {
         Verdict v;
 
+        // Re-arm first: a muster that was not asked across a gap has stale
+        // clocks AND a stale raid. Start over from Resting; any buff window
+        // still open is closed (the new round reissues once the raid is topped).
+        if (ShouldRearm(current, in))
+        {
+            v.phase = Phase::Resting;
+            v.hold = true;
+            v.rearmed = true;
+            v.cancelRebuff = current == Phase::Rebuffing;
+            return v;
+        }
+
         // Whole-muster ceiling: from any pre-Ready phase this releases the pull
         // outright — no "one more phase" — and cancels the buff round with it.
         if (current != Phase::Idle && current != Phase::Ready &&
-            Expired(in.nowMs, in.armedSinceMs, in.totalTimeoutMs))
+            Expired(in.nowMs, in.armedSinceMs, EffectiveTotalMs(in)))
         {
             v.phase = Phase::Ready;
             v.hold = false;
@@ -119,7 +178,13 @@ namespace DcRaidMusterDecision
 
             case Phase::Rebuffing:
                 if (in.rebuffDone)
+                {
                     v.phase = Phase::Ready;
+                    // Done can mean "the buffs that matter are up" while some
+                    // bot's window is still open (see RebuffSettled); close
+                    // them all so buffing never bleeds into the pull.
+                    v.cancelRebuff = true;
+                }
                 else if (TimedOut(in, in.rebuffTimeoutMs))
                 {
                     v.phase = Phase::Ready;
@@ -142,6 +207,63 @@ namespace DcRaidMusterDecision
                 v.hold = false;
                 return v;
         }
+    }
+
+    // --- When is the rebuff round DONE? -------------------------------------
+    //
+    // It used to be "every bot's ForceRebuff window has closed", and that almost
+    // never happened inside the 25s bound: Naxxramas 40, run 4 — Anub'Rekhan,
+    // Faerlina, Maexxna, Noth all "rebuff timed out". A window only closes when
+    // the bot's "ready reply" action runs (relevance 6) on a tick with no buff
+    // work, so two things keep it open for its full two minutes:
+    //   * a buff action that FAILS every tick still counts as buff work — a
+    //     shadow priest re-trying Vampiric Embrace, a mage re-trying Conjure Mana
+    //     Gem (run 3, Loatheb: 287 and 243 failed attempts, and every one of
+    //     their ready replies read USELESS);
+    //   * anything that executes above relevance 6 starves the reply — the DC
+    //     follow-tank (25) every tick a bot is still settling.
+    // Neither says anything about whether the raid is buffed. So the glue also
+    // measures the OUTCOME: across the staged raid, how many (member, buff)
+    // pairs are still missing among the buffs that matter and that someone
+    // staged can cast (see DcRaidBuffCoverage). The round is done when
+    //   * every window closed (the old test, still the fastest when it holds), or
+    //   * nothing that matters is missing (after a short settle, so a round
+    //     issued over a fully buffed raid still lets instant auras land), or
+    //   * the missing count has not improved for stallMs — whatever is left,
+    //     nobody is going to cast (a reagent, a range, a caster who cannot).
+    enum class RebuffSettle : std::uint8_t
+    {
+        Pending = 0,
+        WindowsClosed,
+        Covered,
+        Stalled,
+    };
+
+    struct RebuffInputs
+    {
+        bool          issued = false;          // the round was issued for this muster
+        bool          windowsClosed = false;   // no bot's ForceRebuff window is pending
+        std::uint32_t missing = 0;             // (member, buff) pairs still missing
+        std::uint32_t nowMs = 0;
+        std::uint32_t issuedMs = 0;            // when the round was issued
+        std::uint32_t lastImprovedMs = 0;      // when `missing` last fell (0 = never)
+        std::uint32_t settleMs = 0;            // minimum time before Covered counts
+        std::uint32_t stallMs = 0;             // no improvement this long = Stalled (0 = off)
+    };
+
+    inline RebuffSettle RebuffSettled(RebuffInputs const& r)
+    {
+        if (!r.issued)
+            return RebuffSettle::Pending;
+        if (r.windowsClosed)
+            return RebuffSettle::WindowsClosed;
+        if (r.missing == 0)
+            return r.nowMs - r.issuedMs >= r.settleMs ? RebuffSettle::Covered
+                                                      : RebuffSettle::Pending;
+        std::uint32_t const since = r.lastImprovedMs ? r.lastImprovedMs : r.issuedMs;
+        if (r.stallMs != 0 && r.nowMs - since >= r.stallMs)
+            return RebuffSettle::Stalled;
+        return RebuffSettle::Pending;
     }
 }
 

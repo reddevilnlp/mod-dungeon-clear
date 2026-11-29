@@ -247,6 +247,11 @@ inline constexpr DcSettingDef kDcSettings[] =
     { "RaidMusterRestTimeoutSecs",   DcType::UInt,  35,  10, 900,  true  },
     { "RaidMusterRebuffTimeoutSecs", DcType::UInt,  25,   5, 300,  true  },
     { "RaidMusterTotalTimeoutSecs",  DcType::UInt,  60,  15, 1200, true  },
+    // Stranded-recovery window WHILE the muster is staging the raid. The run-wide
+    // StrandedRecoveryNoProgressSecs (60s minimum) is sized never to fire during a
+    // slow pull; in front of a boss a bot that has not closed in by now is not
+    // coming, and waiting the full minute spends the muster's whole budget on it.
+    { "RaidMusterStragglerSecs",     DcType::UInt,  15,   5, 600,  true  },
 
     // Raid form of the wipe verdict: the fraction of the raid that must be dead
     // (with nobody left engaged) before the run treats the fight as a WIPE. A

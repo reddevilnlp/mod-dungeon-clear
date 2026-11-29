@@ -378,7 +378,20 @@ namespace
         if (mutate)
         {
             if (!rezBlocked)
+            {
+                // The block just lifted (the encounter ended). The stand-down
+                // line this episode announced — "the instance refuses every
+                // resurrect ... carrying on without them" — is no longer true:
+                // the corpse is now an ordinary recovery, and the run holds for
+                // it. Re-open the episode's one announcement so that recovery is
+                // logged too; without this the rez ran silently and the log read
+                // as if the member stayed dead into the next pull (Naxxramas 40,
+                // Heigan -> Loatheb, 2026-11-29: Malva announced unraisable at
+                // 21:13:25, already back up and drinking at 21:15:23).
+                if (run.rezBlockedSinceMs != 0)
+                    run.rezAnnounceMs = 0;
                 run.rezBlockedSinceMs = 0;
+            }
             else if (run.rezBlockedSinceMs == 0)
                 run.rezBlockedSinceMs = now ? now : 1;
         }
@@ -905,6 +918,12 @@ namespace DcRezRecovery
         run.noRezzerSinceMs = 0;
         run.noRezzerQuietSinceMs = 0;
         run.progress.stampMs = 0;  // stranded clock re-arms on the next evaluation
+        // The pre-boss muster for the boss that just wiped us read Ready when we
+        // pulled it, and it is keyed only by boss entry — so the walk back would
+        // re-pull the same boss straight through a "Ready" gate, unrested and
+        // unbuffed. Forget it: the next boss anchor arms a fresh muster.
+        run.musterBossEntry = 0;
+        run.musterPhase = 0;
 
         if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
             DcStatusPublisher::SendAddonMessage(

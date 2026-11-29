@@ -16,6 +16,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyState.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyWideChain.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPullPlanner.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRaidMusterDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRunProgress.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcStatusPublisher.h"
@@ -171,6 +172,27 @@ namespace
         d.anchor = d.runOwner;
         return d;
     }
+
+    // Is a raid pre-boss muster staging the raid (Resting or Rebuffing)? The
+    // muster's state lives on the bot that ticks the at-boss trigger — the
+    // leader tank — which is normally the run owner too; read both so a split
+    // never hides it. Only an ALIVE tank musters, so a corpse anchor never
+    // shortens the fuse.
+    bool MusterIsStaging(Driver const& d)
+    {
+        if (!d.anchor || d.anchor->isDead() || !d.anchor->GetMap() || !d.anchor->GetMap()->IsRaid())
+            return false;
+        auto staging = [](Player* p)
+        {
+            PlayerbotAI* ai = p ? GET_PLAYERBOT_AI(p) : nullptr;
+            if (!ai)
+                return false;
+            auto const phase = static_cast<DcRaidMusterDecision::Phase>(DcRun::Of(ai).musterPhase);
+            return phase == DcRaidMusterDecision::Phase::Resting ||
+                   phase == DcRaidMusterDecision::Phase::Rebuffing;
+        };
+        return staging(d.anchor) || staging(d.runOwner);
+    }
 }
 
 namespace DcStrandedRecovery
@@ -250,6 +272,18 @@ namespace DcStrandedRecovery
         in.nowMs = now;
         in.lastProgressMs = run.progress.stampMs;
         in.noProgressTimeoutMs = DcSettings::GetUInt(bot, "StrandedRecoveryNoProgressSecs") * 1000;
+        // In front of a raid boss the run-wide minute is the wrong fuse. The tank
+        // is parked at the standoff on purpose, so "no progress" is the normal
+        // state there, and a bot still out of range after the raid has had time
+        // to walk in is a bot the muster will otherwise wait its whole budget on.
+        // Naxxramas 40, Loatheb (2026-11-29): Pardurso out of range from 21:18:27,
+        // rescued at 21:18:56, the pull released on a spent budget at 21:19:00.
+        if (MusterIsStaging(driver))
+        {
+            uint32 const musterMs = DcSettings::GetUInt(bot, "RaidMusterStragglerSecs") * 1000;
+            if (musterMs && (in.noProgressTimeoutMs == 0 || musterMs < in.noProgressTimeoutMs))
+                in.noProgressTimeoutMs = musterMs;
+        }
         in.partyEngaged = partyEngaged;
         in.maxSpread = bounds.maxSpread;
         in.gateSpread = bounds.campSpread;
