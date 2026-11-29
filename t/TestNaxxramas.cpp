@@ -32,6 +32,7 @@ namespace
     constexpr uint32 kPatchwerk = 16028;
     constexpr uint32 kRivendare = 30549;
     constexpr uint32 kMograine = 351037;
+    constexpr uint32 kHorsemenMusterAnchor = BossRosterRegistry::ObjectiveEntry(3);
 
     DungeonBossInfo Static(uint32 entry, uint32 index)
     {
@@ -62,9 +63,9 @@ namespace
     }
 
     // The Horsemen row for `key`: exactly one, anchored on `anchor` at (x, y, z),
-    // on bit 8, ordered between Gothik and Patchwerk.
+    // on bit 8, right after `before` (Gothik, or the 40-man muster) and before Patchwerk.
     void ExpectHorsemen(DcDiffKey key, uint32 anchor, uint32 otherAnchor, float x, float y, float z,
-                        size_t rows = 15)
+                        size_t rows = 15, uint32 before = kGothik)
     {
         auto const out = BossRosterRegistry::Apply(kMap, key, DerivedBase());
         ASSERT_EQ(out.size(), rows);
@@ -83,7 +84,7 @@ namespace
         EXPECT_NEAR(row.y, y, 0.01f);
         EXPECT_NEAR(row.z, z, 0.01f);
 
-        EXPECT_EQ(IndexOf(out, kGothik) + 1, h) << "Horsemen right after Gothik";
+        EXPECT_EQ(IndexOf(out, before) + 1, h) << "Horsemen right after " << before;
         EXPECT_EQ(h + 1, IndexOf(out, kPatchwerk)) << "Patchwerk right after the Horsemen";
     }
 }
@@ -103,9 +104,9 @@ TEST(DcNaxxramasTest, FourHorsemenOn25Man)
 TEST(DcNaxxramasTest, FourHorsemenOnIndividualProgression40Man)
 {
     // Individual Progression runs its 40-man Naxxramas at raid difficulty 2.
-    // Rows 16 to 18 are the Toxic Tunnel, Thaddius opening and Gothik pull objectives.
+    // Rows 16 to 19 are the Toxic Tunnel, Thaddius opening, Gothik pull and Horsemen muster objectives.
     ExpectHorsemen(DcDiffKey::Raid(RAID_DIFFICULTY_10MAN_HEROIC), kMograine, kRivendare,
-                   2519.95f, -2947.47f, 245.64f, 18);
+                   2519.95f, -2947.47f, 245.64f, 19, kHorsemenMusterAnchor);
 }
 
 namespace
@@ -752,4 +753,79 @@ TEST(DcNaxxramasTest, RangedPullStepCarriesItsTarget)
     EXPECT_FLOAT_EQ(ev.steps[1].radius, 25.0f);
     EXPECT_FALSE(IsMovementStepKind(EventStepKind::RangedPull));
     EXPECT_FALSE(IsOffMeshStepKind(EventStepKind::RangedPull));
+}
+
+// --- The Four Horsemen 40: muster inside the gate ----------------------------
+
+namespace
+{
+    constexpr uint32 kHorsemenMusterEvent = 14;
+    constexpr uint32 kBossHorsemenSlot = 12;  // BOSS_HORSEMAN
+}
+
+TEST(DcNaxxramasTest, HorsemenMusterRunsBetweenGothikAndTheHorsemenOn40Man)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const muster = IndexOf(out, kHorsemenMusterAnchor);
+    ASSERT_LT(muster, out.size());
+    DungeonBossInfo const& row = out[muster];
+    EXPECT_EQ(row.kind, DungeonAnchorKind::Objective);
+    EXPECT_EQ(row.eventId, kHorsemenMusterEvent);
+    EXPECT_EQ(row.encounterIndex, 8u) << "the Horsemen's bit is the order key";
+    EXPECT_EQ(IndexOf(out, kGothik) + 1, muster) << "the muster right after Gothik";
+    EXPECT_EQ(muster + 1, IndexOf(out, kMograine)) << "Mograine's row right after the muster";
+    // Inside the gate, where the playerbots opening starts (within 12yd of it).
+    EXPECT_NEAR(row.x, 2555.9f, 0.01f);
+    EXPECT_NEAR(row.y, -2996.4f, 0.01f);
+    EXPECT_NEAR(row.z, 241.4f, 0.01f);
+
+    for (Difficulty d : {RAID_DIFFICULTY_10MAN_NORMAL, RAID_DIFFICULTY_25MAN_NORMAL})
+    {
+        auto const other = BossRosterRegistry::Apply(kMap, DcDiffKey::Raid(d), DerivedBase());
+        EXPECT_EQ(IndexOf(other, kHorsemenMusterAnchor), other.size()) << "difficulty " << d;
+    }
+}
+
+// Done only once the encounter is won, so DC holds the raid out of the fight.
+TEST(DcNaxxramasTest, HorsemenMusterIsDoneOnlyWhenTheEncounterIsDone)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const muster = IndexOf(out, kHorsemenMusterAnchor);
+    ASSERT_LT(muster, out.size());
+    DungeonBossInfo const& row = out[muster];
+    EXPECT_FALSE(row.opensEncounter);
+    EXPECT_EQ(row.doneBossStateIndex, static_cast<int32>(kBossHorsemenSlot));
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*DONE*/ 3, 0), DcAnchorDoneVia::BossState);
+    for (uint32 state : {0u, 1u, 2u})
+        EXPECT_EQ(AnchorDoneByInstanceValues(row, state, 0), DcAnchorDoneVia::None) << state;
+}
+
+// Muster, engage Mograine (held by the playerbots opening until its pull), then
+// hold on the spot until DONE, starting over after a wipe.
+TEST(DcNaxxramasTest, HorsemenMusterEngagesMograineThenHoldsUntilDone)
+{
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kHorsemenMusterEvent);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(ev->gate, DcDifficultyGate::HeroicOnly);
+    EXPECT_EQ(ev->activation, EventActivation::Anchored);
+    EXPECT_TRUE(ev->persistent);
+    EXPECT_FALSE(ev->partyWide);
+    ASSERT_EQ(ev->steps.size(), 3u);
+    EXPECT_EQ(ev->steps[0].kind, EventStepKind::Custom);
+    EXPECT_EQ(ev->steps[0].hookId, DC_HOOK_RAID_MUSTER);
+    EXPECT_TRUE(ObjectiveHookRegistry::Has(ev->steps[0].hookId));
+    EXPECT_EQ(ev->steps[1].kind, EventStepKind::KillCreature);
+    EXPECT_EQ(ev->steps[1].creatureEntry, kMograine);
+    EXPECT_TRUE(ev->steps[1].engage);
+    EventStep const& hold = ev->steps[2];
+    EXPECT_EQ(hold.kind, EventStepKind::MoveTo);
+    EXPECT_EQ(hold.bossStateId, static_cast<int32>(kBossHorsemenSlot));
+    EXPECT_EQ(DecideBossStateGate(1, hold.bossStateClearMask, hold.restartOnBossStateMask),
+              BossStateGateVerdict::Hold);
+    EXPECT_EQ(DecideBossStateGate(2, hold.bossStateClearMask, hold.restartOnBossStateMask),
+              BossStateGateVerdict::Restart);
+    EXPECT_EQ(DecideBossStateGate(0, hold.bossStateClearMask, hold.restartOnBossStateMask),
+              BossStateGateVerdict::Restart);
+    EXPECT_EQ(DecideBossStateGate(3, hold.bossStateClearMask, hold.restartOnBossStateMask),
+              BossStateGateVerdict::Clear);
 }

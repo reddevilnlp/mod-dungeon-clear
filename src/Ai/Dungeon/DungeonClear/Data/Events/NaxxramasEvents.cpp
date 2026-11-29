@@ -36,7 +36,8 @@
 //
 //   * NormalOnly (10N, 25N; raid difficulty 0/1): Baron Rivendare (30549).
 //   * HeroicOnly (IP 40-man, raid difficulty 2 — map 533 has no difficulty 3):
-//     Highlord Mograine (351037).
+//     Highlord Mograine (351037). On 40 a muster objective goes ahead of the row
+//     (see "The Four Horsemen 40" below).
 //
 // ORDER: none needed. Bit 8 sorts between Gothik (7) and Patchwerk (9) on its own.
 //
@@ -168,6 +169,22 @@
 //
 // The shot point is the old raid-dev branch's (fix/naxx40-gothik-pull), not
 // yet validated live.
+//
+// --- The Four Horsemen 40: muster inside the gate, hold until DONE -----------
+//
+// Mograine's boss row alone walked the tank into the room and pulled from 28yd
+// with the raid stacked behind it. Playerbots' Naxx 40 Horsemen tactic runs its
+// own opening (rest, rebuff, corner staging, coordinated pull) and starts it
+// only with the raid mustered inside the gate, at (2555.9,-2996.4,241.4).
+//
+// An objective on the Horsemen's DBC bit (8), ahead of Mograine's row, at that
+// spot. Its event: the raid muster there, an engage step on Mograine (the
+// playerbots opening holds it back until its own pull is done), then hold on
+// the spot until BOSS_HORSEMAN reads DONE, rewinding when it reads NOT_STARTED
+// or FAIL after a wipe. Done only on DONE, so DC stays out of the fight.
+//
+// Ported from the old raid-dev branch (fix/naxx40-four-horsemen-objective,
+// 7c94517 + 716fef8), the pairing of the playerbots tactic's live clears.
 
 namespace
 {
@@ -293,6 +310,12 @@ namespace
 
     // The living-side floor under the balcony, 24.5yd from Gothik.
     constexpr float kGothikPullX = 2659.0f, kGothikPullY = -3387.0f, kGothikPullZ = 267.685f;
+
+    // --- the Four Horsemen 40 muster -----------------------------------------
+    constexpr uint32 kEventHorsemenMuster40 = 14;  // 40-man only
+    constexpr uint32 kHorsemenMusterObjective = 3;  // OBJ(3)
+    // Inside the gate, where the playerbots Horsemen opening starts.
+    constexpr float kHorsemenMusterX = 2555.9f, kHorsemenMusterY = -2996.4f, kHorsemenMusterZ = 241.4f;
 
     bool BossDone(InstanceScript* inst, uint32 bossId)
     {
@@ -428,6 +451,21 @@ void RegisterNaxxramasEvents(std::vector<DungeonEvent>& out)
                       .RangedPull(kGothik40, /*searchRadius*/ 40.0f)
                       .Timeout(120000)
                       .Build());
+
+    // The Four Horsemen 40: muster inside the gate, let the playerbots opening
+    // pull, hold there until the encounter is DONE.
+    out.push_back(EventBuilder(kMapId, kEventHorsemenMuster40, "Muster for the Four Horsemen")
+                      .Anchored(kFourHorsemenBit)
+                      .Persistent()
+                      .HeroicOnly()
+                      .Custom(DC_HOOK_RAID_MUSTER)
+                      .Timeout(1260000)
+                      .KillCreatureEngage(kHighlordMograine, 1, /*searchRadius*/ 80.0f)
+                      .MoveToHoldUntilBossState(kHorsemenMusterX, kHorsemenMusterY, kHorsemenMusterZ,
+                                                /*radius*/ 5.0f, kBossHorsemen, DcBossStateBit(DONE))
+                      .RestartOnBossState(DcBossStateBit(NOT_STARTED) | DcBossStateBit(FAIL))
+                      .Timeout(900000)
+                      .Build());
 }
 
 void RegisterNaxxramasRoster(std::vector<BossRosterPatch>& t)
@@ -468,5 +506,11 @@ void RegisterNaxxramasRoster(std::vector<BossRosterPatch>& t)
     gothik.doneBossStateIndex = kBossGothik;
     gothik.opensEncounter = true;
     forty.add.push_back(std::move(gothik));
+    DungeonBossInfo horsemen = MakeObjective(OBJ(kHorsemenMusterObjective), kFourHorsemenBit, kMapId,
+                                             "Muster for the Four Horsemen", kHorsemenMusterX, kHorsemenMusterY,
+                                             kHorsemenMusterZ, /*arriveRadius*/ 5.0f, /*gateEntry*/ 0, /*hook*/ 0,
+                                             kEventHorsemenMuster40);
+    horsemen.doneBossStateIndex = kBossHorsemen;
+    forty.add.push_back(std::move(horsemen));
     t.push_back(std::move(forty));
 }
