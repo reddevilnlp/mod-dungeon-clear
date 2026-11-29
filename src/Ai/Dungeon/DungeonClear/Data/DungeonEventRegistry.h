@@ -212,6 +212,21 @@ enum class EventStepKind : uint8
                              // (a bear tank or resto healer cannot do its job in it)
                              // and buffed like everyone else. Humans are never buffed
                              // or shapeshifted; pets do not drown. See DcBreathSource.
+    RangedPull,              // OPEN A FIGHT FROM WHERE THE LEADER STANDS: tag the
+                             // nearest alive `creatureEntry` within `radius` with the
+                             // tank's ranged pull, without walking a step toward it.
+                             // For a boss the tank cannot or must not reach before
+                             // the fight: Gothik 40 waits on a balcony 18yd above the
+                             // floor, and his room's gate shuts on anyone outside it
+                             // the moment he is engaged. The anchor (or a MoveTo, or
+                             // a raid muster) puts the raid in place first; this
+                             // step only shoots. The pull is the equipped bow, gun,
+                             // crossbow or thrown weapon, else the class opener —
+                             // never Death Grip, which would drag the target off the
+                             // spot it is fought from. Holds while the party fights
+                             // anything, a rez is pending, or the target is out of
+                             // range or sight, and says why. Done once the target is
+                             // in combat.
 };
 
 // Pure classification of a step kind, shared by the chain driver, the follower
@@ -1060,6 +1075,9 @@ public:
     EventBuilder& OrSpawnOf(std::vector<uint32> entries);
     EventBuilder& Wait(uint32 durationMs);
     EventBuilder& Custom(uint32 hookId);
+    // Tag the nearest alive `creatureEntry` within `searchRadius` with the
+    // leader's ranged pull, from where it stands (see EventStepKind::RangedPull).
+    EventBuilder& RangedPull(uint32 creatureEntry, float searchRadius = 60.0f);
     // Protect a moving escortee (see EventStepKind::EscortCreature). `escortee` is
     // the NPC entry, `startGossipOption` the menu option that starts (and, when the
     // escortee re-offers a gossip mid-route, RESUMES) its scripted escort, and

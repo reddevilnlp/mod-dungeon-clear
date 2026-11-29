@@ -523,6 +523,14 @@ EventBuilder& EventBuilder::Custom(uint32 hookId)
     return *this;
 }
 
+EventBuilder& EventBuilder::RangedPull(uint32 creatureEntry, float searchRadius)
+{
+    EventStep& s = Add(EventStepKind::RangedPull);
+    s.creatureEntry = creatureEntry;
+    s.radius = searchRadius;
+    return *this;
+}
+
 EventBuilder& EventBuilder::EscortCreature(uint32 escortee, int32 startGossipOption,
                                            uint32 doneEntry, int32 doneBit,
                                            float standoff, float threatRadius,

@@ -5,6 +5,7 @@
 
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonRosterBuilders.h"
+#include "Ai/Dungeon/DungeonClear/Overrides/ObjectiveHookRegistry.h"
 
 #include "InstanceScript.h"
 #include "Player.h"
@@ -143,6 +144,30 @@
 // split 19/20 bots with six healers a side and pulled both adds together on
 // the first try. The camp and wait spots were checked for dry floor (VMAP) and
 // navmesh links, and are 77yd+ and ~35yd out of sight of the adds.
+//
+// --- Gothik 40: the pull from the living side --------------------------------
+//
+// Gothik the Harvester 40 (IP boss_gothik_40, 351035) waits on a balcony at
+// (2642.1,-3387.0,285.5), 18yd above the floor and passive (REACT_PASSIVE), so
+// nothing pulls him by walking up. His enter gate (181124) is a DOOR_TYPE_ROOM
+// door: it shuts while BOSS_GOTHIK reads IN_PROGRESS, and whoever is still in
+// the corridor misses the fight. Without a row the boss row walked the tank at
+// a spawn it cannot reach.
+//
+// An ENCOUNTER OPENER objective on Gothik's DBC bit (7), ahead of his own row,
+// on the living-side floor under the balcony (y < -3360.78, the script's
+// IN_LIVE_SIDE line). Its event is leader-only: the raid muster on that spot
+// (everyone staged on the tank inside the room, topped off and rebuffed), then
+// a RangedPull: the tank tags him from there, 24.5yd up, with its ranged
+// weapon. It ends when BOSS_GOTHIK reads IN_PROGRESS or DONE, and like the
+// Thaddius opening it is due again after a wipe resets the slot.
+//
+// The whole raid stays on the living side, as the earlier DC work did. With
+// nobody on the dead side, his EVENT_CHECK_PLAYERS opens the inner gate at two
+// minutes and the adds of both sides come to the raid.
+//
+// The shot point is the old raid-dev branch's (fix/naxx40-gothik-pull), not
+// yet validated live.
 
 namespace
 {
@@ -258,6 +283,16 @@ namespace
         {3442.920f, -2940.690f, 312.021f},
         {3498.890f, -2996.340f, 312.021f},
     };
+
+    // --- the Gothik 40 pull --------------------------------------------------
+    constexpr uint32 kEventGothikPull40 = 13;  // 40-man only
+    constexpr uint32 kGothikBit = 7;            // DBC bit; Razuvious is 6
+    constexpr uint32 kBossGothik = 11;          // BOSS_GOTHIK
+    constexpr uint32 kGothikPullObjective = 2;  // OBJ(2)
+    constexpr uint32 kGothik40 = 351035;
+
+    // The living-side floor under the balcony, 24.5yd from Gothik.
+    constexpr float kGothikPullX = 2659.0f, kGothikPullY = -3387.0f, kGothikPullZ = 267.685f;
 
     bool BossDone(InstanceScript* inst, uint32 bossId)
     {
@@ -380,6 +415,19 @@ void RegisterNaxxramasEvents(std::vector<DungeonEvent>& out)
                       .MoveToSides({std::begin(kThaddiusSidePulls), std::end(kThaddiusSidePulls)}, /*radius*/ 2.0f)
                       .SideTanksOnly()
                       .Build());
+
+    // The Gothik 40 pull: muster on the living-side floor, then the tank shoots
+    // him off the balcony. Over when the encounter starts.
+    out.push_back(EventBuilder(kMapId, kEventGothikPull40, "Pull Gothik from the living side")
+                      .Anchored(kGothikBit)
+                      .Persistent()
+                      .HeroicOnly()
+                      .EndsWhenBossState(kBossGothik, DcBossStateBit(IN_PROGRESS) | DcBossStateBit(DONE))
+                      .Custom(DC_HOOK_RAID_MUSTER)
+                      .Timeout(240000)
+                      .RangedPull(kGothik40, /*searchRadius*/ 40.0f)
+                      .Timeout(120000)
+                      .Build());
 }
 
 void RegisterNaxxramasRoster(std::vector<BossRosterPatch>& t)
@@ -413,5 +461,12 @@ void RegisterNaxxramasRoster(std::vector<BossRosterPatch>& t)
     opening.doneBossStateIndex = kBossThaddius;
     opening.opensEncounter = true;
     forty.add.push_back(std::move(opening));
+    DungeonBossInfo gothik = MakeObjective(OBJ(kGothikPullObjective), kGothikBit, kMapId,
+                                           "Pull Gothik from the living side", kGothikPullX, kGothikPullY,
+                                           kGothikPullZ, /*arriveRadius*/ 2.0f, /*gateEntry*/ 0, /*hook*/ 0,
+                                           kEventGothikPull40);
+    gothik.doneBossStateIndex = kBossGothik;
+    gothik.opensEncounter = true;
+    forty.add.push_back(std::move(gothik));
     t.push_back(std::move(forty));
 }

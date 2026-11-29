@@ -147,6 +147,12 @@ namespace DcActionShared
     // nullopt. Used by the engage walk-in (EngageDirect) and the advanced pull.
     std::optional<ResolvedPullSpell> ResolvePullSpell(PlayerbotAI* botAI, Player* bot);
 
+    // Only the auto-shot of the equipped bow, gun, crossbow or thrown weapon, with
+    // the matching ammunition loaded, or nullopt. The fallback ResolvePullSpell
+    // takes when the class opener is missing; also asked first by the event
+    // RangedPull step, which must not walk the tank or move the target.
+    std::optional<ResolvedPullSpell> ResolveRangedWeaponPull(PlayerbotAI* botAI, Player* bot);
+
     // The one success reason: DisableDungeonClear called with exactly this
     // string means the run ended because every boss died. Shared so the
     // all-cleared action and the `.dc test` harness classifier can never

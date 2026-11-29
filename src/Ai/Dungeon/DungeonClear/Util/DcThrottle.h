@@ -119,6 +119,8 @@ enum class DcThrottle : uint8
                          // takes 5s; a re-use mid-ritual is swallowed)
     UbrsStadiumFire,     // floor between two forged AT 2026 fires (Rend's script
                          // takes ~1s to read IN_PROGRESS)
+    RangedPullCast,      // floor between two casts of an event RangedPull step
+    RangedPullNotice,    // floor on telling the player why a RangedPull step holds
 
     Count
 };

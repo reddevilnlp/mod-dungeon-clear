@@ -36,6 +36,7 @@
 #include "Util/DcPlayerbotsConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "Ai/Dungeon/DungeonClear/Action/DcActionShared.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/ObjectiveHookRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
@@ -45,7 +46,9 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcBreathProvision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyWideChain.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcCombatFlag.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRezRecovery.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcStatusPublisher.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearTuning.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonPathFollower.h"
 
@@ -1228,6 +1231,70 @@ StepResult DungeonEventExecutor::RunStep(Player* bot, AiObjectContext* context,
                       bot->GetName(), step.spellId);
             bot->CastSpell(bot, step.spellId, true);
             return StepResult::Done;
+        }
+
+        case EventStepKind::RangedPull:
+        {
+            // Tag the target from where the leader stands: no walk-in, no drag.
+            // The objective action holds the leader on its spot meanwhile, and an
+            // EndsWhenBossState gate on the event usually ends it the tick the
+            // tag lands; Done here covers an event without one.
+            Creature* target = step.creatureEntry
+                ? bot->FindNearestCreature(step.creatureEntry,
+                                           step.radius > 0.0f ? step.radius : 60.0f, /*alive*/ true)
+                : nullptr;
+            if (!target)
+                return StepResult::Running;
+            if (target->IsInCombat())
+                return StepResult::Done;
+
+            PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
+            if (!botAI || !context)
+                return StepResult::Running;
+            DcRunState& run = DcRun::Of(context);
+            auto holdFor = [&](char const* why)
+            {
+                if (!run.Throttled(DcThrottle::RangedPullNotice, 15000))
+                {
+                    LOG_INFO("playerbots.dungeonclear", "[DC:{}] ranged pull of {} held: {}",
+                             bot->GetName(), target->GetName(), why);
+                    DcStatusPublisher::SendAddonMessage(
+                        botAI, "CHAT\t" + target->GetName() + ": " + why);
+                }
+                return StepResult::Running;
+            };
+
+            // Never open on top of another fight, or with a body still waiting
+            // for its rez: the encounter would start a member short.
+            if (DcCombatFlag::AnyPartyEngagement(bot) || DcRezRecovery::IsPending(bot))
+                return StepResult::Running;
+
+            // The weapon first: it neither walks the tank nor moves the target.
+            // The class opener only when there is none, and never Death Grip.
+            auto pull = DcActionShared::ResolveRangedWeaponPull(botAI, bot);
+            if (!pull && bot->getClass() != CLASS_DEATH_KNIGHT)
+                pull = DcActionShared::ResolvePullSpell(botAI, bot);
+            if (!pull)
+                return holdFor("the tank has no ranged pull (a bow, gun, crossbow or thrown weapon "
+                               "with its ammunition).");
+
+            float const distance = bot->GetExactDist(target);
+            if (!bot->IsValidAttackTarget(target) || distance < pull->minRange ||
+                distance > pull->maxRange || !bot->IsWithinLOSInMap(target))
+                return holdFor("out of the tank's range or line of sight.");
+
+            // A retry floor: a cast that fails (a global cooldown, a swing in
+            // progress) is retried, not spammed.
+            if (run.Throttled(DcThrottle::RangedPullCast, 3000))
+                return StepResult::Running;
+            bot->SetSelection(target->GetGUID());
+            DcActionShared::DcFaceIfNeeded(bot, target);
+            if (botAI->CastSpell(pull->spellId, target))
+                LOG_INFO("playerbots.dungeonclear",
+                         "[DC:{}] ranged pull of {} from ({:.1f},{:.1f},{:.1f}): spell {} at {:.1f}yd",
+                         bot->GetName(), target->GetName(), bot->GetPositionX(), bot->GetPositionY(),
+                         bot->GetPositionZ(), pull->spellId, distance);
+            return StepResult::Running;
         }
 
         case EventStepKind::UseItem:

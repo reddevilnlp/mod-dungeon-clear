@@ -19,6 +19,7 @@
 
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
+#include "Ai/Dungeon/DungeonClear/Overrides/ObjectiveHookRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyWideChain.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRawPathDrive.h"
@@ -102,9 +103,9 @@ TEST(DcNaxxramasTest, FourHorsemenOn25Man)
 TEST(DcNaxxramasTest, FourHorsemenOnIndividualProgression40Man)
 {
     // Individual Progression runs its 40-man Naxxramas at raid difficulty 2.
-    // Rows 16 and 17 are the Toxic Tunnel and the Thaddius opening objectives.
+    // Rows 16 to 18 are the Toxic Tunnel, Thaddius opening and Gothik pull objectives.
     ExpectHorsemen(DcDiffKey::Raid(RAID_DIFFICULTY_10MAN_HEROIC), kMograine, kRivendare,
-                   2519.95f, -2947.47f, 245.64f, 17);
+                   2519.95f, -2947.47f, 245.64f, 18);
 }
 
 namespace
@@ -636,4 +637,119 @@ TEST(DcPartyWideChainTest, SidesSplitTheRaidByRole)
     EXPECT_FALSE(solo[1].sideTank);
     EXPECT_TRUE(Assign(raid, 0)[1].side == 0) << "no sides: everyone on side 0, no side tanks";
     EXPECT_FALSE(Assign(raid, 0)[1].sideTank);
+}
+
+// --- Gothik 40: the pull from the living side --------------------------------
+
+namespace
+{
+    constexpr uint32 kRazuvious = 16061;  // DerivedBase's bit-6 row
+    constexpr uint32 kGothikPullEvent = 13;
+    constexpr uint32 kGothikPullAnchor = BossRosterRegistry::ObjectiveEntry(2);
+    constexpr uint32 kBossGothikSlot = 11;  // BOSS_GOTHIK
+    constexpr uint32 kGothik40 = 351035;
+    // IP's spawn (creature 361293): the balcony.
+    G3D::Vector3 const kGothikBalcony{2642.14f, -3386.96f, 285.492f};
+    // boss_gothik_40: IN_LIVE_SIDE is y < POS_Y_GATE, inside POS_X_SOUTH..POS_X_NORTH.
+    constexpr float kGateY = -3360.78f;
+    constexpr float kSouthX = 2633.84f;
+    constexpr float kNorthX = 2750.49f;
+}
+
+TEST(DcNaxxramasTest, GothikPullRunsBetweenRazuviousAndGothikOn40Man)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const pull = IndexOf(out, kGothikPullAnchor);
+    ASSERT_LT(pull, out.size());
+    DungeonBossInfo const& row = out[pull];
+    EXPECT_EQ(row.kind, DungeonAnchorKind::Objective);
+    EXPECT_EQ(row.eventId, kGothikPullEvent);
+    EXPECT_EQ(row.encounterIndex, 7u) << "Gothik's bit is the order key";
+    EXPECT_EQ(IndexOf(out, kRazuvious) + 1, pull) << "the pull right after Razuvious";
+    EXPECT_EQ(pull + 1, IndexOf(out, kGothik)) << "Gothik right after the pull";
+
+    for (Difficulty d : {RAID_DIFFICULTY_10MAN_NORMAL, RAID_DIFFICULTY_25MAN_NORMAL})
+    {
+        auto const other = BossRosterRegistry::Apply(kMap, DcDiffKey::Raid(d), DerivedBase());
+        EXPECT_EQ(IndexOf(other, kGothikPullAnchor), other.size()) << "difficulty " << d;
+    }
+}
+
+// Done while the fight is on or won, due again after a wipe; the event ends on
+// the same states and starts over after the reset.
+TEST(DcNaxxramasTest, GothikPullIsDoneWhileTheFightIsOnAndDueAfterAWipe)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const pull = IndexOf(out, kGothikPullAnchor);
+    ASSERT_LT(pull, out.size());
+    DungeonBossInfo const& row = out[pull];
+    EXPECT_TRUE(row.opensEncounter);
+    EXPECT_EQ(row.doneBossStateIndex, static_cast<int32>(kBossGothikSlot));
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*IN_PROGRESS*/ 1, 0), DcAnchorDoneVia::BossState);
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*DONE*/ 3, 0), DcAnchorDoneVia::BossState);
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*NOT_STARTED*/ 0, 0), DcAnchorDoneVia::None);
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*FAIL*/ 2, 0), DcAnchorDoneVia::None);
+
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kGothikPullEvent);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(ev->endBossStateIndex, static_cast<int32>(kBossGothikSlot));
+    for (uint32 state : {1u, 3u})
+        EXPECT_TRUE(DcPartyWideChain::EndedBy(*ev, state)) << state;
+    for (uint32 state : {0u, 2u})
+        EXPECT_FALSE(DcPartyWideChain::EndedBy(*ev, state)) << state;
+}
+
+// The raid musters on the living-side floor, then the tank shoots Gothik off
+// the balcony from there: inside his room, on the living side, in Shoot's
+// 8-30yd, and never walking a step toward him.
+TEST(DcNaxxramasTest, GothikPullMustersThenShootsFromTheLivingSide)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const pull = IndexOf(out, kGothikPullAnchor);
+    ASSERT_LT(pull, out.size());
+    DungeonBossInfo const& row = out[pull];
+    EXPECT_LT(row.y, kGateY) << "on the living side of the inner gate";
+    EXPECT_GT(row.x, kSouthX);
+    EXPECT_LT(row.x, kNorthX);
+    float const shot = std::sqrt((row.x - kGothikBalcony.x) * (row.x - kGothikBalcony.x) +
+                                 (row.y - kGothikBalcony.y) * (row.y - kGothikBalcony.y) +
+                                 (row.z - kGothikBalcony.z) * (row.z - kGothikBalcony.z));
+    // The arrival radius on top must still leave the shot inside 8-30yd.
+    EXPECT_GT(shot - row.arriveRadius, 8.0f);
+    EXPECT_LT(shot + row.arriveRadius, 30.0f);
+
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kGothikPullEvent);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(ev->gate, DcDifficultyGate::HeroicOnly);
+    EXPECT_EQ(ev->activation, EventActivation::Anchored);
+    EXPECT_TRUE(ev->persistent);
+    EXPECT_FALSE(ev->partyWide) << "the muster gathers the raid; the shot is the tank's";
+    EXPECT_FALSE(ev->stepsOwnMovement) << "the tank is held on the anchor while it shoots";
+    ASSERT_EQ(ev->steps.size(), 2u);
+    EXPECT_EQ(ev->steps[0].kind, EventStepKind::Custom);
+    EXPECT_EQ(ev->steps[0].hookId, DC_HOOK_RAID_MUSTER);
+    EXPECT_TRUE(ObjectiveHookRegistry::Has(ev->steps[0].hookId));
+    EventStep const& tag = ev->steps[1];
+    EXPECT_EQ(tag.kind, EventStepKind::RangedPull);
+    EXPECT_EQ(tag.creatureEntry, kGothik40);
+    EXPECT_GT(tag.radius, shot + row.arriveRadius) << "the search reaches the balcony";
+    EXPECT_GT(tag.timeoutMs, 0u);
+}
+
+// The builder: the entry and the search radius on the step, and it is not a
+// movement step, so no chain would ever drive it.
+TEST(DcNaxxramasTest, RangedPullStepCarriesItsTarget)
+{
+    DungeonEvent const ev = EventBuilder(kMap, 900, "ranged pull")
+                                .Anchored(0)
+                                .RangedPull(kGothik40)
+                                .RangedPull(kGothik40, 25.0f)
+                                .Build();
+    ASSERT_EQ(ev.steps.size(), 2u);
+    EXPECT_EQ(ev.steps[0].kind, EventStepKind::RangedPull);
+    EXPECT_EQ(ev.steps[0].creatureEntry, kGothik40);
+    EXPECT_FLOAT_EQ(ev.steps[0].radius, 60.0f);
+    EXPECT_FLOAT_EQ(ev.steps[1].radius, 25.0f);
+    EXPECT_FALSE(IsMovementStepKind(EventStepKind::RangedPull));
+    EXPECT_FALSE(IsOffMeshStepKind(EventStepKind::RangedPull));
 }
