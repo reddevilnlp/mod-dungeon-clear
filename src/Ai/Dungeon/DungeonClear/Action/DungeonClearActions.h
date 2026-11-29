@@ -322,6 +322,7 @@ private:
     Step TryEngageHold(AdvanceState const& st);
     Step TryEngageWalkYield(AdvanceState const& st);
     Step TryLootYield(AdvanceState const& st);
+    Step TryEncounterChest();  // no boss snapshot: also runs in the final-loot hold
     Step TryBetweenPullsRest(AdvanceState const& st);
     Step TryBossNotPresentStall(AdvanceState const& st);
 

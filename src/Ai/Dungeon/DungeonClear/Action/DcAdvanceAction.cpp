@@ -763,6 +763,31 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryLootYield(AdvanceS
     return Step::Continue;
 }
 
+// Encounter-chest hold. A boss whose reward is a summoned chest (the Four
+// Horsemen, the Tribunal, Eregos) leaves the loot out of the stock pipeline's
+// reach whenever the chest lands beyond LootDistance of every bot, and nothing
+// else stops the advance walking the raid away from it. Walk the leader to the
+// chest, hand it to the loot pipeline, and hold until it is open or
+// DcEncounterChests::kHoldMs runs out. Runs after TryLootYield, so once the chest
+// is on the stack the loot yield owns the wait exactly as for a corpse.
+DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryEncounterChest()
+{
+    switch (DcLootPolicy::HoldForEncounterChest(botAI))
+    {
+        case DcLootPolicy::ChestHold::Walking:
+            ClearStall(context);
+            SetPhase(context, "encounter chest");
+            return Step::ReturnTrue;
+        case DcLootPolicy::ChestHold::HandedOff:
+            ClearStall(context);
+            SetPhase(context, "encounter chest");
+            return Step::ReturnFalse;  // yield the tick so the stock loot actions run
+        case DcLootPolicy::ChestHold::None:
+            break;
+    }
+    return Step::Continue;
+}
+
 // Between-pulls rest: yield so food/drink can run and stragglers catch up.
 // The multiplier suppresses wander actions during the wait.
 DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryBetweenPullsRest(AdvanceState const& /*st*/)
@@ -2195,6 +2220,9 @@ bool DungeonClearAdvanceAction::Execute(Event /*event*/)
     // nothing is stuck, so don't stall — yield the tick so stock looting runs.
     if (!next.has_value() && DcRun::Of(context).finalLootHoldSinceMs)
     {
+        // The last boss's reward may be a chest the raid is not standing at.
+        if (Step s = TryEncounterChest(); s != Step::Continue)
+            return s == Step::ReturnTrue;
         ClearStall(context);
         SetPhase(context, "");
         return false;
@@ -2312,6 +2340,8 @@ bool DungeonClearAdvanceAction::Execute(Event /*event*/)
     // (loot-walk vs hold) until the boss died by other means. Loot first lets the
     // cutoffs clear the corpse and reopen the pull.
     if (Step s = TryLootYield(st); s != Step::Continue)
+        return s == Step::ReturnTrue;
+    if (Step s = TryEncounterChest(); s != Step::Continue)
         return s == Step::ReturnTrue;
     if (Step s = TryEngageHold(st); s != Step::Continue)
         return s == Step::ReturnTrue;

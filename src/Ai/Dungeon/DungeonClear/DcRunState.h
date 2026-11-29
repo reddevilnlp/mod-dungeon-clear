@@ -256,6 +256,15 @@ struct DcRunState
     // loot (0 = not holding). Capped by DcLootPolicy::kFinalLootWaitMs.
     uint32 finalLootHoldSinceMs = 0;
 
+    // === encounter-chest hold (leader-owned) ======================================
+    // The unopened encounter chest the advance is holding for (see
+    // DcEncounterChests::DecideHold and DcLootPolicy::HoldForEncounterChest), the
+    // getMSTime() the hold started (0 = not holding), and the chests given up on
+    // after DcEncounterChests::kHoldMs, which are never held for again this run.
+    ObjectGuid encounterChestGuid;
+    uint32 encounterChestSinceMs = 0;
+    std::vector<ObjectGuid> encounterChestsGivenUp;
+
     // === Blackwing Lair — Razorgore's orb and egg run (leader-owned) =============
     // The one encounter DC orchestrates from INSIDE a raid fight (see
     // DungeonEvent::encounterActive). All of it is the leader's; the runner GUID is

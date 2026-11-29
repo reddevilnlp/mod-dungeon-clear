@@ -742,3 +742,39 @@ TEST(DcEncounterChestsTest, TrashAndHookOwnedChestsAreNot)
     EXPECT_FALSE(DcEncounterChests::IsEncounterChest(185119));  // Dust Covered Chest (chess conductor)
     EXPECT_FALSE(DcEncounterChests::IsEncounterChest(0));
 }
+
+// The Four Horsemen's reward is a chest the script summons on the platform,
+// ~66yd from the Naxxramas 40 muster at the gate: nobody looted it in a full run.
+TEST(DcEncounterChestsTest, FourHorsemenChestsAreListed)
+{
+    EXPECT_TRUE(DcEncounterChests::IsEncounterChest(181366));  // Naxxramas 10
+    EXPECT_TRUE(DcEncounterChests::IsEncounterChest(193426));  // Naxxramas 25
+    EXPECT_TRUE(DcEncounterChests::IsEncounterChest(361000));  // Naxxramas 40 (individual progression)
+}
+
+// The leader walks to a far chest, hands a near one to the loot pipeline, and
+// lets go after kHoldMs so a chest nobody can open never stalls the run.
+TEST(DcEncounterChestsTest, HoldWalksHandsOffAndTimesOut)
+{
+    using DcEncounterChests::DecideHold;
+    using DcEncounterChests::HoldStep;
+    float const handOff = DcEncounterChests::HandOffRange(15.0f);
+    EXPECT_FLOAT_EQ(handOff, 10.0f);
+
+    EXPECT_EQ(DecideHold(false, 66.0f, 0, handOff), HoldStep::None);
+    EXPECT_EQ(DecideHold(true, 66.0f, 0, handOff), HoldStep::Walk);
+    EXPECT_EQ(DecideHold(true, 10.5f, 5000, handOff), HoldStep::Walk);
+    EXPECT_EQ(DecideHold(true, 10.0f, 5000, handOff), HoldStep::HandOff);
+    EXPECT_EQ(DecideHold(true, 2.0f, DcEncounterChests::kHoldMs - 1, handOff), HoldStep::HandOff);
+    EXPECT_EQ(DecideHold(true, 2.0f, DcEncounterChests::kHoldMs, handOff), HoldStep::GiveUp);
+    EXPECT_EQ(DecideHold(true, 66.0f, DcEncounterChests::kHoldMs, handOff), HoldStep::GiveUp);
+}
+
+// The hand-off point stays inside the server's LootDistance, or stock's
+// GetLoot(lootDistance) could never see the chest from where the leader stops.
+TEST(DcEncounterChestsTest, HandOffStaysInsideLootDistance)
+{
+    EXPECT_FLOAT_EQ(DcEncounterChests::HandOffRange(30.0f), DcEncounterChests::kHandOffYd);
+    EXPECT_FLOAT_EQ(DcEncounterChests::HandOffRange(8.0f), 5.0f);
+    EXPECT_FLOAT_EQ(DcEncounterChests::HandOffRange(4.0f), 3.0f);
+}

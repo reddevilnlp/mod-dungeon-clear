@@ -13,6 +13,7 @@
 
 class Player;
 class Creature;
+class GameObject;
 class PlayerbotAI;
 struct DungeonBossInfo;
 
@@ -152,6 +153,20 @@ public:
     static constexpr float kPendingBossLootRange = 100.0f;
     static constexpr uint32 kFinalLootWaitMs = 60u * 1000u;
     static std::string DescribePendingBossLoot(Player* driver, std::vector<DungeonBossInfo> const& bosses);
+
+    // --- Encounter-chest hold (see DcEncounterChests::DecideHold) ------------
+    // The nearest encounter chest within `range` of `bot` that nobody has opened
+    // yet: listed, spawned, still GO_READY, lootable by `bot`, and not in `bot`'s
+    // given-up list. nullptr when there is none.
+    static GameObject* FindUnopenedEncounterChest(Player* bot, float range);
+
+    // The leader's step for an unopened encounter chest near it. None: nothing to
+    // wait for, carry on. Walking: the leader is on its way to the chest (the tick
+    // is claimed). HandedOff: the chest is on the leader's loot stack and the
+    // stock loot pipeline must run, so the caller yields. Throttled to one grid
+    // scan a second while nothing is held. Leader-owned state in DcRunState.
+    enum class ChestHold : uint8 { None, Walking, HandedOff };
+    static ChestHold HoldForEncounterChest(PlayerbotAI* botAI);
 
 };
 

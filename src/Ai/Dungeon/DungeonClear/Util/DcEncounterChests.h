@@ -23,7 +23,7 @@
 // Dust Covered Chest itself, so neither is listed.
 namespace DcEncounterChests
 {
-    inline constexpr std::array<uint32_t, 7> ENTRIES = {
+    inline constexpr std::array<uint32_t, 10> ENTRIES = {
         169243,  // Chest of The Seven — BRD Tomb of the Seven, respawned on TYPE_TOMB_OF_SEVEN DONE (lock 57)
         190663,  // Dark Runed Chest — CoS Mal'ganis, normal (lock 1634)
         193597,  // Dark Runed Chest — CoS Mal'ganis, heroic
@@ -31,11 +31,54 @@ namespace DcEncounterChests
         193603,  // Cache of Eregos — Oculus, heroic
         190586,  // Tribunal Chest — Halls of Stone, normal (lock 1634)
         193996,  // Tribunal Chest — Halls of Stone, heroic
+        181366,  // Four Horsemen Chest — Naxxramas 10, summoned on the last Horseman's death (lock 1634)
+        193426,  // Four Horsemen Chest — Naxxramas 25
+        361000,  // Four Horsemen Chest — Naxxramas 40 (mod-individual-progression), summoned by a player
     };
 
     inline constexpr bool IsEncounterChest(uint32_t goEntry)
     {
         return std::find(ENTRIES.begin(), ENTRIES.end(), goEntry) != ENTRIES.end();
+    }
+
+    // --- The leader's hold for an unopened encounter chest -------------------
+    // Listing a chest only stops the loot policy from throwing it away. The stock
+    // pipeline still sees a gameobject only within Playerbots.LootDistance (15yd
+    // by default), and a summoned chest often lands farther than that from where
+    // the raid stands: the Four Horsemen chest appears on the Horsemen platform,
+    // ~66yd from the Naxxramas 40 muster at the gate. So after a kill the leader
+    // walks to an unopened encounter chest within kScanRangeYd, puts it on its own
+    // loot stack once inside the hand-off range, and the advance waits for it.
+    // The hold ends when the chest leaves GO_READY (someone opened it) or after
+    // kHoldMs, so a chest nobody can open never stalls the run.
+    inline constexpr float kScanRangeYd = 80.0f;
+    inline constexpr float kHandOffYd = 10.0f;
+    inline constexpr uint32_t kHoldMs = 60u * 1000u;
+
+    enum class HoldStep : uint8_t
+    {
+        None,     // no unopened chest: the advance carries on
+        Walk,     // walk the leader to the chest
+        HandOff,  // in range: put it on the loot stack, yield to the loot pipeline
+        GiveUp,   // held for kHoldMs and still shut: drop it for the rest of the run
+    };
+
+    // kHandOffYd, kept 3yd inside lootDistance so stock's GetLoot(lootDistance)
+    // can see the chest from the hand-off point, and never below 3yd.
+    inline constexpr float HandOffRange(float lootDistance)
+    {
+        float const inside = lootDistance - 3.0f;
+        float const r = inside < kHandOffYd ? inside : kHandOffYd;
+        return r < 3.0f ? 3.0f : r;
+    }
+
+    inline constexpr HoldStep DecideHold(bool chestPending, float distYd, uint32_t heldMs, float handOffYd)
+    {
+        if (!chestPending)
+            return HoldStep::None;
+        if (heldMs >= kHoldMs)
+            return HoldStep::GiveUp;
+        return distYd > handOffYd ? HoldStep::Walk : HoldStep::HandOff;
     }
 }
 

@@ -52,6 +52,7 @@ enum class DcThrottle : uint8
     TocMoveIssue,        // the ToC driver's point move (the horse, or the tank on foot)
     OcMoveIssue,         // the Oculus rider's drake move (the vehicle base) and its giver walk
     ChessMoveIssue,      // a Karazhan chess member's walk (sideline, a piece, Echo, the chest)
+    EncounterChestWalk,  // the leader's walk to an unopened encounter chest
 
     // --- log throttles (time only) -----------------------------------------
     TransitLog,          // BwlTransitLog — one crossing telemetry line per 3s
@@ -121,6 +122,7 @@ enum class DcThrottle : uint8
                          // takes ~1s to read IN_PROGRESS)
     RangedPullCast,      // floor between two casts of an event RangedPull step
     RangedPullNotice,    // floor on telling the player why a RangedPull step holds
+    EncounterChestScan,  // floor between two grid scans for an unopened encounter chest
 
     Count
 };

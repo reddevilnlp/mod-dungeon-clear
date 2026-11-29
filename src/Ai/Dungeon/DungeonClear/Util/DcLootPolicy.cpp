@@ -59,6 +59,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/NavmeshSnap.h"
 #include "Ai/Dungeon/DungeonClear/Value/DungeonClearLiveBossValue.h"
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 
 namespace
 {
@@ -371,6 +372,11 @@ std::string DcLootPolicy::DescribePendingBossLoot(Player* driver, std::vector<Du
     if (std::size_t const rolls = group->GetRolls().size())
         return std::to_string(rolls) + " loot roll(s) still open";
 
+    // An encounter whose reward is a chest (Cache of Eregos, Dark Runed Chest on
+    // a last boss) leaves nothing on the corpse: the chest is the loot.
+    if (GameObject* chest = FindUnopenedEncounterChest(driver, kPendingBossLootRange))
+        return chest->GetName() + " has not been opened";
+
     Map* map = driver->GetMap();
     if (!map)
         return "";
@@ -403,4 +409,128 @@ std::string DcLootPolicy::DescribePendingBossLoot(Player* driver, std::vector<Du
         }
     }
     return "";
+}
+
+namespace
+{
+    // Shut, lootable by `bot`, and not given up on. The chest's own loot rules
+    // (groupLootRules, the recipient a script copied from the boss) decide who
+    // may open it; IsLootAllowedFor is the server's own answer to that.
+    bool IsUnopenedEncounterChest(Player* bot, GameObject* go, std::vector<ObjectGuid> const& givenUp)
+    {
+        if (!go || !DcEncounterChests::IsEncounterChest(go->GetEntry()) || go->GetGoType() != GAMEOBJECT_TYPE_CHEST)
+            return false;
+        if (!go->isSpawned() || go->getLootState() != GO_READY || go->GetGoState() != GO_STATE_READY)
+            return false;
+        if (go->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE) || !go->IsLootAllowedFor(bot))
+            return false;
+        return std::find(givenUp.begin(), givenUp.end(), go->GetGUID()) == givenUp.end();
+    }
+
+    struct UnopenedEncounterChestCheck
+    {
+        Player* bot;
+        std::vector<ObjectGuid> const& givenUp;
+        float range;
+
+        bool operator()(GameObject* go)
+        {
+            if (!IsUnopenedEncounterChest(bot, go, givenUp) || !bot->IsWithinDistInMap(go, range))
+                return false;
+            range = bot->GetDistance(go);  // nearest wins
+            return true;
+        }
+    };
+
+    std::vector<ObjectGuid> const& GivenUpChests(Player* bot)
+    {
+        static std::vector<ObjectGuid> const kNone;
+        PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
+        return botAI ? DcRun::Of(botAI).encounterChestsGivenUp : kNone;
+    }
+}
+
+GameObject* DcLootPolicy::FindUnopenedEncounterChest(Player* bot, float range)
+{
+    if (!bot || !bot->IsInWorld())
+        return nullptr;
+    GameObject* found = nullptr;
+    UnopenedEncounterChestCheck check{bot, GivenUpChests(bot), range};
+    Acore::GameObjectLastSearcher<UnopenedEncounterChestCheck> searcher(bot, found, check);
+    Cell::VisitObjects(bot, searcher, range);
+    return found;
+}
+
+DcLootPolicy::ChestHold DcLootPolicy::HoldForEncounterChest(PlayerbotAI* botAI)
+{
+    if (!botAI)
+        return ChestHold::None;
+    Player* bot = botAI->GetBot();
+    DcRunState& rs = DcRun::Of(botAI);
+
+    // Holding: re-check the held chest itself, no scan. Not holding: scan at most
+    // once a second — chests appear on a kill, so a second's latency is nothing,
+    // and the leader's every-tick grid visit is not.
+    GameObject* chest = nullptr;
+    if (!rs.encounterChestGuid.IsEmpty())
+    {
+        chest = botAI->GetGameObject(rs.encounterChestGuid);
+        if (!IsUnopenedEncounterChest(bot, chest, rs.encounterChestsGivenUp))
+            chest = nullptr;
+    }
+    else if (!rs.Throttled(DcThrottle::EncounterChestScan, 1000))
+        chest = FindUnopenedEncounterChest(bot, DcEncounterChests::kScanRangeYd);
+
+    uint32 const now = getMSTime();
+    if (!chest)
+    {
+        if (!rs.encounterChestGuid.IsEmpty())
+            LOG_INFO("playerbots.dungeonclear", "[DC:{}] encounter chest opened (or gone) after {}s -> advancing",
+                     bot->GetName(), getMSTimeDiff(rs.encounterChestSinceMs, now) / IN_MILLISECONDS);
+        rs.encounterChestGuid.Clear();
+        rs.encounterChestSinceMs = 0;
+        return ChestHold::None;
+    }
+
+    if (rs.encounterChestGuid != chest->GetGUID())
+    {
+        rs.encounterChestGuid = chest->GetGUID();
+        rs.encounterChestSinceMs = now ? now : 1u;
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] holding the advance for {} (entry {}) at {:.1f}yd, up to {}s",
+                 bot->GetName(), chest->GetName(), chest->GetEntry(), bot->GetExactDist(chest),
+                 DcEncounterChests::kHoldMs / IN_MILLISECONDS);
+    }
+
+    float const handOff = DcEncounterChests::HandOffRange(DC_PB_CONFIG(LootDistance, lootDistance));
+    switch (DcEncounterChests::DecideHold(true, bot->GetExactDist(chest),
+                                          getMSTimeDiff(rs.encounterChestSinceMs, now), handOff))
+    {
+        case DcEncounterChests::HoldStep::GiveUp:
+            LOG_INFO("playerbots.dungeonclear",
+                     "[DC:{}] {} still shut after {}s -> giving up on it, advancing", bot->GetName(),
+                     chest->GetName(), DcEncounterChests::kHoldMs / IN_MILLISECONDS);
+            rs.encounterChestsGivenUp.push_back(chest->GetGUID());
+            rs.encounterChestGuid.Clear();
+            rs.encounterChestSinceMs = 0;
+            return ChestHold::None;
+        case DcEncounterChests::HoldStep::Walk:
+            if (!rs.ThrottledIssue(DcThrottle::EncounterChestWalk, chest->GetPositionX(), chest->GetPositionY(),
+                                   chest->GetPositionZ(), 1.0f, 2000))
+                bot->GetMotionMaster()->MovePoint(0, chest->GetPositionX(), chest->GetPositionY(),
+                                                  chest->GetPositionZ(), FORCED_MOVEMENT_NONE, 0.0f, 0.0f,
+                                                  /*generatePath*/ true, /*forceDestination*/ false);
+            return ChestHold::Walking;
+        case DcEncounterChests::HoldStep::HandOff:
+            // Stock only puts a gameobject on the stack when one of its own scans
+            // finds it; put it there now so "has available loot" arms this tick
+            // and the loot yield plus the stock open take it from here.
+            if (LootObjectStack* stack =
+                    botAI->GetAiObjectContext()->GetValue<LootObjectStack*>(DcKey::Stock::AvailableLoot)->Get())
+                stack->Add(chest->GetGUID());
+            return ChestHold::HandedOff;
+        case DcEncounterChests::HoldStep::None:
+            break;
+    }
+    return ChestHold::None;
 }
