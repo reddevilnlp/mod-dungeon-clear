@@ -778,8 +778,17 @@ bool DungeonClearRoomTrashTrigger::IsActive()
     // path; stand down whenever the behavioural pull bool is set. The patrol-wait
     // hold (decision == 3) is pull-mode-off but likewise pull-pipeline-owned, so
     // stand down there too rather than Leeroy a room mob mid-wait.
-    if (AI_VALUE(bool, DcKey::PullModeCurrent) ||
-        AI_VALUE(DcPullContext&, DcKey::PullContext).decision == DcPullDecisionCode::PatrolHold)
+    //
+    // One exception (ShouldRoomClearStandDownForPull): the room pick is the pack
+    // the pull just gave up on. NearestRoomTrash puts that pack last, so it is
+    // the pick only when nothing else is pickable. The pull trigger defers it to
+    // the walk-in engage, and nothing else in pull mode engages a room pack off
+    // the corridor, so this rung walks in on it rather than leave the tick to
+    // Advance (Naxx 40 Patchwerk wipe, 2026-11-30 02:21).
+    DcPullContext const& pull = AI_VALUE(DcPullContext&, DcKey::PullContext);
+    bool const pullMode = AI_VALUE(bool, DcKey::PullModeCurrent);
+    bool const patrolHold = pull.decision == DcPullDecisionCode::PatrolHold;
+    if (patrolHold || (pullMode && pull.abortTarget.IsEmpty()))
         return false;
 
     // Same between-pulls gating the other engage triggers use (loot, party
@@ -787,7 +796,18 @@ bool DungeonClearRoomTrashTrigger::IsActive()
     if (!IsBetweenPullsReady(bot, context))
         return false;
 
-    return DcTargeting::NearestRoomTrash(bot, context) != nullptr;
+    Unit* const pick = DcTargeting::NearestRoomTrash(bot, context);
+    if (!pick)
+        return false;
+    bool const pickIsAbort = pick->GetGUID() == pull.abortTarget;
+    if (DungeonClearMath::ShouldRoomClearStandDownForPull(pullMode, patrolHold, pickIsAbort))
+        return false;
+    if (pullMode)
+        LOG_DEBUG("playerbots.dungeonclear",
+                  "[DC:{}] room-clear: {} is the aborted pull and the last room pick "
+                  "({:.1f}yd) -> walking in on it, not advancing to the boss",
+                  bot->GetName(), pick->GetGUID().ToString(), bot->GetExactDist(pick));
+    return true;
 }
 
 bool DungeonClearRoomPreClearHoldTrigger::IsActive()

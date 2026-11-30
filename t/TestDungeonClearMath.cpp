@@ -3436,6 +3436,38 @@ TEST(DungeonClearRoomTrashTest, AllRefusedFallsBackToTheNearest)
     EXPECT_EQ(DungeonClearMath::PickRoomTrashIndex(dist, {true}), 1);
 }
 
+// Naxx 40, 2026-11-30 02:21: a pull gave up on the nearest room pack (a Sludge
+// Belcher that kept walking away). The pick must move on to the next pack, not
+// hand the aborted one back every tick while Advance walks to Patchwerk.
+TEST(DungeonClearRoomTrashTest, AnAbortedPullGoesAfterTheRestOfTheRoom)
+{
+    std::vector<float> const dist = {42.0f, 55.0f, 70.0f};
+    std::vector<bool> refused;
+    for (std::size_t i = 0; i < dist.size(); ++i)
+        refused.push_back(DungeonClearMath::RoomTrashPickRefused(false, i == 0));
+    EXPECT_EQ(DungeonClearMath::PickRoomTrashIndex(dist, refused), 1);
+
+    // Deprioritised, never dropped: the last pack left is still the pick, so
+    // the room never reads as clear with the aborted pack alive.
+    EXPECT_EQ(DungeonClearMath::PickRoomTrashIndex({42.0f},
+                  {DungeonClearMath::RoomTrashPickRefused(false, true)}), 0);
+    EXPECT_TRUE(DungeonClearMath::RoomTrashPickRefused(true, false));
+    EXPECT_FALSE(DungeonClearMath::RoomTrashPickRefused(false, false));
+}
+
+TEST(DungeonClearRoomTrashTest, RoomClearWalksInOnAnAbortedPullItWouldOtherwiseLeave)
+{
+    // Pull mode owns the room clear...
+    EXPECT_TRUE(DungeonClearMath::ShouldRoomClearStandDownForPull(true, false, false));
+    // ...except for the pack the pull handed back: nobody else engages it.
+    EXPECT_FALSE(DungeonClearMath::ShouldRoomClearStandDownForPull(true, false, true));
+    // Pull mode off: the room clear is this rung's.
+    EXPECT_FALSE(DungeonClearMath::ShouldRoomClearStandDownForPull(false, false, false));
+    // A patrol-wait hold always stands down.
+    EXPECT_TRUE(DungeonClearMath::ShouldRoomClearStandDownForPull(true, true, true));
+    EXPECT_TRUE(DungeonClearMath::ShouldRoomClearStandDownForPull(false, true, false));
+}
+
 // sk-20261019-003633: the throne-side floor (Ambassador 29.9yd from the Emperor)
 // sorted ahead of both balconies, and every wake there met the full balconies. A
 // boss-side ring puts it behind everything, ledges included; outside the ring the

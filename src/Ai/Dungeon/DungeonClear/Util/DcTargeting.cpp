@@ -1444,7 +1444,12 @@ Unit* DcTargeting::NearestRoomTrash(Player* bot, AiObjectContext* ctx)
             bot->GetExactDist2d(u), u->GetPositionZ() - bot->GetPositionZ(),
             DC_Z_LEVEL_TOLERANCE, order.offLevelLast,
             order.boss ? order.boss->GetExactDist2d(u) : -1.0f, order.bossSideLast));
-        refused.push_back(InLaneRefused(pull, u->GetGUID()));
+        // A pack the last pull gave up on goes after the others
+        // (RoomTrashPickRefused), so the pull picks the next pack instead of
+        // re-resolving the aborted one and deferring it every tick.
+        refused.push_back(DungeonClearMath::RoomTrashPickRefused(
+            InLaneRefused(pull, u->GetGUID()),
+            !pull.abortTarget.IsEmpty() && u->GetGUID() == pull.abortTarget));
         ring.push_back(order.InRing(u));
     }
     int const idx = DungeonClearMath::PickRoomTrashIndex(dist, refused, ring);

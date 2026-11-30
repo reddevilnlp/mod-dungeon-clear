@@ -1628,6 +1628,50 @@ namespace DungeonClearMath
         return best;
     }
 
+    // A room-trash unit goes to the back of the pick order (PickRoomTrashIndex's
+    // "refused" tier) when its lane is refused OR when a pull just gave up on it
+    // (DcPullContext::abortTarget). The abort used to leave it the nearest pick:
+    // the pull trigger then resolved the same unit every tick and deferred it to
+    // "normal engage", the room-clear rung stood down for pull mode, and Advance
+    // was the only rung left. It walked the tank to Patchwerk with 42 linked
+    // room-trash mobs up (Naxx 40, 2026-11-30 02:21, a Sludge Belcher circling
+    // the slimes). Deprioritised, not dropped: dropping the last unit would empty
+    // the set and read as "room clear", which opens the boss gate.
+    inline bool RoomTrashPickRefused(bool laneRefused, bool isAbortTarget)
+    {
+        return laneRefused || isAbortTarget;
+    }
+
+    // Whether the legacy room-clear rung (rel 26) stands down for the pull
+    // pipeline. Normally it does: in pull mode the pull (rel 35) owns the room
+    // clear. The exception is a room pick that is the pull's abort target, which
+    // happens only once nothing else in the room is pickable. The pull trigger
+    // defers that unit to the walk-in engage, and the corridor-band blocking-trash
+    // rung does not see a room pack 40yd off the path. If this rung stood down too,
+    // nothing would engage it and Advance would carry the tank on to the boss. A
+    // patrol-wait hold always stands down.
+    inline bool ShouldRoomClearStandDownForPull(bool pullModeOn, bool patrolHold,
+                                                bool pickIsAbortTarget)
+    {
+        if (patrolHold)
+            return true;
+        return pullModeOn && !pickIsAbortTarget;
+    }
+
+    // Whether boss travel (the advance) may walk toward the next boss. Never while
+    // that boss is a room-aggro boss (RoomAggroRegistry) whose linked room trash is
+    // still alive and the tank is inside the room-clear window: there the room is
+    // cleared pack by pack by the pull pipeline / room-clear rung, and a tick that
+    // reaches the advance must hold rather than close on the boss, whose engage
+    // pulls the whole room. Outside the window the walk in is safe (the window is
+    // wider than the boss's aggro sphere), and an empty list (room clear, or the
+    // RoomClearTimeout valve gave up) opens the way.
+    inline bool AdvanceMayApproachBoss(bool roomAggroBoss, bool roomTrashLeft,
+                                       bool inRoomClearWindow)
+    {
+        return !(roomAggroBoss && roomTrashLeft && inRoomClearWindow);
+    }
+
     // Lane refusals were measured against the room as it stood; a kill since then
     // (fewer live room-trash units than when the list was written) can open any of
     // them, so the list is dropped and every pack is measured again.
