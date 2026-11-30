@@ -95,6 +95,7 @@ if (BUILD_TESTING)
             "${MOD_PATH}/t/TestPullDecisions.cpp"
             "${MOD_PATH}/t/TestScenarioDriver.cpp"
             "${MOD_PATH}/t/TestRoomAggro.cpp"
+            "${MOD_PATH}/t/TestPatchwerk40.cpp"
             "${MOD_PATH}/t/TestNavPenalty.cpp"
             "${MOD_PATH}/t/TestRunWing.cpp"
             "${MOD_PATH}/t/TestNeverTarget.cpp"

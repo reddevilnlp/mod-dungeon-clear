@@ -38,6 +38,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DcEventDoorRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/RoomAggroRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPatchwerk40.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearApproach.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearMath.h"
@@ -2377,8 +2378,15 @@ bool DungeonClearAdvanceAction::Execute(Event /*event*/)
     if (DcDifficulty::IsNaxx40Run(bot->GetMap()))
     {
         bool const roomAggro = RoomAggroRegistry::Find(bot->GetMapId(), next->entry) != nullptr;
-        bool const trashLeft =
-            roomAggro && !AI_VALUE(GuidVector, DcKey::RoomTrashRemaining).empty();
+        // Patchwerk 40 holds on IP's whole linked set (DcRunState::roomLinkedHold,
+        // written by the room-trash value read just here), not the pickable list:
+        // a linked unit inside his sphere or out of reach still comes with him.
+        // The value zeroes it once the RoomClearTimeout valve gives up.
+        bool const pw40 = next->entry == DcPatchwerk40::kBossEntry;
+        GuidVector const& roomTrash = AI_VALUE(GuidVector, DcKey::RoomTrashRemaining);
+        uint32 const holdCount = pw40 ? DcRun::Of(context).roomLinkedHold
+                                      : static_cast<uint32>(roomTrash.size());
+        bool const trashLeft = roomAggro && holdCount > 0;
         bool const inWindow =
             trashLeft && DcEngageGeometry::WithinRoomClearWindow(bot, context, *next);
         if (!DungeonClearMath::AdvanceMayApproachBoss(roomAggro, trashLeft, inWindow))
@@ -2389,9 +2397,7 @@ bool DungeonClearAdvanceAction::Execute(Event /*event*/)
             LOG_DEBUG("playerbots.dungeonclear",
                       "[DC:{}] advance held: {} linked room-trash unit(s) of {} still alive "
                       "-> not approaching the boss ({:.1f}yd)",
-                      bot->GetName(),
-                      AI_VALUE(GuidVector, DcKey::RoomTrashRemaining).size(), next->name,
-                      engageDist);
+                      bot->GetName(), holdCount, next->name, engageDist);
             return true;
         }
     }

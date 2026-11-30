@@ -303,6 +303,18 @@ public:
     // stops at the room's edge instead of walking out of the door.
     static RoomAggroBoss const* ActiveRoomCampBox(Player* bot, AiObjectContext* ctx);
 
+    // Naxxramas 40 only: while Patchwerk is the next boss, alive and out of
+    // combat, his live creature and how far (yd) fights must keep off his patrol
+    // (DcPatchwerk40::kPatrol): his room-aggro sphere plus RoomAggroPartyMargin,
+    // the same keep the camp search holds from a sleeping room-aggro boss.
+    // `boss` is null everywhere else, and then nothing reads `keep`.
+    struct PatrolKeep
+    {
+        Creature* boss = nullptr;
+        float keep = 0.0f;
+    };
+    static PatrolKeep ActivePatchwerk40Patrol(Player* bot, AiObjectContext* ctx);
+
     // The nearest remaining room-trash unit (from "dungeon clear room trash
     // remaining"), or nullptr. Nearest-first so the tank clears the room from
     // its edge inward and reaches the boss's own aggro sphere last, minimising

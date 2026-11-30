@@ -65,6 +65,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/RoomAggroRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTickMemo.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPatchwerk40.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonEventExecutor.h"
 #include "Ai/Dungeon/DungeonClear/DcPullContext.h"
 #include "Ai/Dungeon/DungeonClear/Util/ChunkedPathfinder.h"
@@ -1350,6 +1351,24 @@ RoomAggroBoss const* DcTargeting::ActiveRoomCampBox(Player* bot, AiObjectContext
 
     return IsRoomClearActive(bot, ctx) ? room : nullptr;
 }
+DcTargeting::PatrolKeep DcTargeting::ActivePatchwerk40Patrol(Player* bot, AiObjectContext* ctx)
+{
+    PatrolKeep out;
+    if (!bot || !ctx || bot->GetMapId() != DcPatchwerk40::kMapId)
+        return out;
+    std::optional<DungeonBossInfo> const next =
+        ctx->GetValue<std::optional<DungeonBossInfo>>(DcKey::NextDungeonBoss)->Get();
+    if (!next.has_value() || next->entry != DcPatchwerk40::kBossEntry ||
+        !DcDifficulty::IsNaxx40Run(bot->GetMap()))
+        return out;
+    Creature* const boss = GetLiveBoss(bot, ctx, next->entry);
+    if (!boss || boss->IsInCombat())
+        return out;
+    out.boss = boss;
+    out.keep = DcEngageGeometry::RoomAggroSphereRadius(bot, boss) +
+               DcSettings::GetFloat(bot, "RoomAggroPartyMargin");
+    return out;
+}
 namespace
 {
     // The live units of "dungeon clear room trash remaining", in list order.
@@ -1434,14 +1453,34 @@ Unit* DcTargeting::NearestRoomTrash(Player* bot, AiObjectContext* ctx)
     RoomPickOrder const order = RoomPickOrderFor(bot, ctx);
     bool const naxx40 = DcDifficulty::IsNaxx40Run(bot->GetMap());
 
+    // Naxxramas 40 Patchwerk: a linked pack within the patrol keep of his walk
+    // goes after every other pack, and not at all while he is closer to it than
+    // kPatrolPullBossClear (DcPatchwerk40::MayPullNearPatrol). With nothing else
+    // pickable the pick is null, and the advance holds on the linked count until
+    // he has walked away from it.
+    PatrolKeep const patrol = ActivePatchwerk40Patrol(bot, ctx);
+
+    std::vector<Unit*> picks;
     std::vector<float> dist;
     std::vector<bool> refused;
     std::vector<bool> ring;
+    picks.reserve(live.size());
     dist.reserve(live.size());
     refused.reserve(live.size());
     ring.reserve(live.size());
     for (Unit* u : live)
     {
+        bool onPatrol = false;
+        if (patrol.boss)
+        {
+            float const toPatrol = DcPatchwerk40::DistToPatrol(u->GetPositionX(), u->GetPositionY());
+            if (!DcPatchwerk40::MayPullNearPatrol(toPatrol, patrol.boss->GetExactDist2d(u),
+                                                  patrol.keep, DcPatchwerk40::kPatrolPullBossClear,
+                                                  /*bossEngaged*/ false))
+                continue;
+            onPatrol = toPatrol < patrol.keep;
+        }
+        picks.push_back(u);
         dist.push_back(DungeonClearMath::RoomTrashPickDistance(
             bot->GetExactDist2d(u), u->GetPositionZ() - bot->GetPositionZ(),
             DC_Z_LEVEL_TOLERANCE, order.offLevelLast,
@@ -1450,13 +1489,15 @@ Unit* DcTargeting::NearestRoomTrash(Player* bot, AiObjectContext* ctx)
         // (RoomTrashPickRefused), so the pull picks the next pack instead of
         // re-resolving the aborted one and deferring it every tick. Naxxramas 40
         // only: elsewhere the tier is the lane refusal alone, as at e792514.
-        refused.push_back(DungeonClearMath::RoomTrashPickRefused(
-            InLaneRefused(pull, u->GetGUID()),
-            naxx40 && !pull.abortTarget.IsEmpty() && u->GetGUID() == pull.abortTarget));
+        refused.push_back(onPatrol ||
+                          DungeonClearMath::RoomTrashPickRefused(
+                              InLaneRefused(pull, u->GetGUID()),
+                              naxx40 && !pull.abortTarget.IsEmpty() &&
+                                  u->GetGUID() == pull.abortTarget));
         ring.push_back(order.InRing(u));
     }
     int const idx = DungeonClearMath::PickRoomTrashIndex(dist, refused, ring);
-    return idx >= 0 ? live[static_cast<std::size_t>(idx)] : nullptr;
+    return idx >= 0 ? picks[static_cast<std::size_t>(idx)] : nullptr;
 }
 
 void DcTargeting::RefuseRoomLane(Player* bot, AiObjectContext* ctx, Unit* trash,

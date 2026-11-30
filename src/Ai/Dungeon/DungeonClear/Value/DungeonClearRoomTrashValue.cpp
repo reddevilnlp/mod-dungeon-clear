@@ -22,7 +22,9 @@
 #include "Ai/Dungeon/DungeonClear/Data/RoomAggroRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcEngageGeometry.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcLeaderSignal.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPatchwerk40.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcStatusPublisher.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTickMemo.h"
@@ -36,6 +38,10 @@ GuidVector DungeonClearRoomTrashValue::Calculate()
     Player* bot = botAI ? botAI->GetBot() : nullptr;
     if (!bot)
         return out;
+
+    // Naxxramas 40 Patchwerk's travel hold (DcRunState::roomLinkedHold): written
+    // below only for that room, 0 on every other path out of here.
+    DcRun::Of(context).roomLinkedHold = 0;
 
     // Feature master switch. Off -> the room-clear gate/driver never engages and
     // the boss is pulled exactly as before.
@@ -145,6 +151,17 @@ GuidVector DungeonClearRoomTrashValue::Calculate()
         ? room->pullOutRadius
         : DcEngageGeometry::RoomAggroSphereRadius(bot, liveBoss);
 
+    // Naxxramas 40 Patchwerk: membership is IP's own link rule
+    // (DcPatchwerk40::IsLinkedTrash), not the registry's whitelist, band and
+    // radius. IP links its set at any distance, so the radius does not apply,
+    // and every other hostile in the quarter is ordinary trash, never a reason to
+    // hold him. `linkedAlive` counts every live linked unit, including the ones
+    // the pickable list below leaves out (inside his sphere, unreachable, behind
+    // a door): IP pulls those too, so they hold boss travel and feed the valve.
+    bool const pw40 = room->bossEntry == DcPatchwerk40::kBossEntry &&
+                      DcDifficulty::IsNaxx40Run(bot->GetMap());
+    uint32 linkedAlive = 0, exUnlinked = 0;
+
     // Per-reason exclusion tallies — logged below when the kept count changes so
     // a premature "room clear" (set empties while trash is alive, opening the boss
     // gate) names the exact filter that dropped the last candidates.
@@ -197,9 +214,19 @@ GuidVector DungeonClearRoomTrashValue::Calculate()
         // whitelist (every other RoomAggroRegistry boss) keep the strict
         // hostile-only behaviour — an empty whitelist is "any hostile", never
         // "any neutral".
+        if (pw40)
+        {
+            if (!DcPatchwerk40::IsLinkedTrash(u->GetEntry(), u->GetPositionY()))
+            {
+                ++exUnlinked;
+                continue;
+            }
+            ++linkedAlive;
+        }
         bool const explicitMember =
-            !room->memberEntries.empty() &&
-            RoomAggroRegistry::IsMemberEntry(*room, u->GetEntry());
+            pw40 ||
+            (!room->memberEntries.empty() &&
+             RoomAggroRegistry::IsMemberEntry(*room, u->GetEntry()));
         if (!explicitMember && !bot->IsHostileTo(u))
         {
             ++exHostile;
@@ -245,14 +272,18 @@ GuidVector DungeonClearRoomTrashValue::Calculate()
         // be chased: keeping it makes the tank orbit the boss after an unreachable
         // straggler until the timeout fires. No band -> every Y qualifies. A row
         // with bandEntries filters only those entries (Patchwerk 40).
-        if (!RoomAggroRegistry::InRoomBand(*room, u->GetEntry(), u->GetPositionY()))
+        // Patchwerk 40 already applied IP's Y rule in IsLinkedTrash.
+        if (!pw40 && !RoomAggroRegistry::InRoomBand(*room, u->GetEntry(), u->GetPositionY()))
         {
             ++exBand;
             continue;
         }
 
         float const distToBoss = liveBoss->GetExactDist(u);
-        if (!RoomAggroRegistry::IsRoomTrash(*room, u->GetEntry(), distToBoss, bossSafe))
+        // Patchwerk 40: no room radius (IP links at any distance); only his own
+        // sphere keeps a unit off the pickable list, as for every room.
+        if (pw40 ? distToBoss <= bossSafe
+                 : !RoomAggroRegistry::IsRoomTrash(*room, u->GetEntry(), distToBoss, bossSafe))
         {
             // Split the two IsRoomTrash rejections: outside the scripted room
             // radius (genuinely not part of this room) vs inside the boss-aggro
@@ -330,6 +361,17 @@ GuidVector DungeonClearRoomTrashValue::Calculate()
                  exTarget, histStr(diagHostileNear), histStr(diagNeutralNear));
     }
 
+    // Patchwerk 40: the IP-linked count is what holds him, so log it whenever it
+    // moves (the kept line above moves with the pickable list only).
+    if (pw40 && DcLeaderSignal::IsDungeonClearLeader(bot) && linkedAlive != lastLoggedLinked)
+    {
+        lastLoggedLinked = linkedAlive;
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] room-trash {} (Naxx 40): {} IP-linked unit(s) alive, {} pickable, "
+                 "{} unlinked unit(s) ignored",
+                 bot->GetName(), next->name, linkedAlive, out.size(), exUnlinked);
+    }
+
     // No-progress give-up valve: if the remaining count hasn't DROPPED within
     // RoomClearTimeout seconds of READY time, stop holding the boss pull on an
     // unreachable straggler / a respawn churn and let the run proceed. See
@@ -350,7 +392,9 @@ GuidVector DungeonClearRoomTrashValue::Calculate()
     // formation is eight or nine elites, and the full-mana rest after one outlasts
     // 30s on its own. A give-up there pulls Moroes into the next formation.
     uint32 const now = getMSTime();
-    uint32 const remaining = static_cast<uint32>(out.size());
+    // Patchwerk 40 measures progress on the whole IP-linked set: a pickable list
+    // that empties while linked units stand in his sphere must not stop the clock.
+    uint32 const remaining = pw40 ? linkedAlive : static_cast<uint32>(out.size());
     bool const inRoom =
         remaining && DcEngageGeometry::WithinRoomClearWindow(bot, context, *next);
     bool const busy = remaining && inRoom &&
@@ -374,6 +418,9 @@ GuidVector DungeonClearRoomTrashValue::Calculate()
                  bot->GetName(), next->name, remaining, timeoutSec);
         out.clear();
     }
+
+    if (pw40)
+        DcRun::Of(context).roomLinkedHold = DcPatchwerk40::HoldCount(linkedAlive, gaveUp);
 
     return out;
 }

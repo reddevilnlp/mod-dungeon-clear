@@ -63,6 +63,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/RoomAggroRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/ChunkedPathfinder.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcEngageGeometry.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPatchwerk40.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPullDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPullDecisionIo.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcLabTap.h"
@@ -1091,9 +1092,18 @@ std::optional<Position> DcPullPlanner::ComputeSafeCamp(PlayerbotAI* botAI, Unit*
                                            DcTargeting::ActiveRoomSkirt(bot, ctx)) +
                                   DcSettings::GetFloat(bot, "RoomAggroPartyMargin");
                 }
-    auto campOffLimits = [campBox, sleeper, sleeperKeep](Position const& p) -> bool
+    // Naxxramas 40 Patchwerk walks a fixed patrol (DcPatchwerk40::kPatrol), so the
+    // keep runs along his whole walk, not just from where he stands now. Live,
+    // 2026-11-30 13:14: a scientist pack was dragged to a camp 16yd from his 60s
+    // stop, he walked into a healer at 22yd, and IP brought the linked set.
+    // Every pull while he is the next boss, alive and out of combat, not only the
+    // room clear: any fight near his walk is one he can join.
+    DcTargeting::PatrolKeep const patrol = DcTargeting::ActivePatchwerk40Patrol(bot, ctx);
+    auto campOffLimits = [campBox, sleeper, sleeperKeep, patrol](Position const& p) -> bool
     {
         if (campBox && !RoomAggroRegistry::InCampBox(*campBox, p.GetPositionX(), p.GetPositionY()))
+            return true;
+        if (patrol.boss && DcPatchwerk40::NearPatrol(p.GetPositionX(), p.GetPositionY(), patrol.keep))
             return true;
         return sleeper && sleeper->GetExactDist2d(&p) < sleeperKeep;
     };
@@ -1361,6 +1371,14 @@ std::optional<DcPullPlanner::RoomClearLane> DcPullPlanner::ComputeRoomClearLane(
 
     std::vector<DungeonClearMath::LaneKeepAway> keepAways;
     keepAways.push_back({boss->GetPositionX(), boss->GetPositionY(), bossRadius});
+
+    // Naxxramas 40 Patchwerk: his whole patrol is kept off, as a chain of discs
+    // (see ComputeSafeCamp). A lane whose stand spot, drag or camp comes within
+    // the keep of his walk is unclean, so a pack is pulled away from the walk.
+    DcTargeting::PatrolKeep const patrol = DcTargeting::ActivePatchwerk40Patrol(bot, ctx);
+    if (patrol.boss)
+        for (DcPatchwerk40::PatrolPoint const& p : DcPatchwerk40::PatrolSamples(DcPatchwerk40::kPatrolDiscStep))
+            keepAways.push_back({p.x, p.y, patrol.keep});
 
     GuidVector const& farTargets = ctx->GetValue<GuidVector>(DcKey::FarTargets)->Get();
     GuidVector const& possibleTargets =

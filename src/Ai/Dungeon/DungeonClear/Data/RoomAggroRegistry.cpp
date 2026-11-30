@@ -322,6 +322,11 @@ namespace
         // 4 x SightDistance (400yd by default) around the tank, so the whole set
         // is visible from his room. The WotLK 10/25 Patchwerk (16028) has no such
         // link and stays unflagged.
+        //
+        // On a Naxxramas 40 run the room-trash value replaces the whitelist, band
+        // and radius with IP's rule itself (DcPatchwerk40::IsLinkedTrash), and
+        // the clear keeps its fights off his patrol (DcPatchwerk40::kPatrol).
+        // The row still flags him and carries the valve floor.
         { 533, 351028, 335.0f, { 351021, 351022, 351023, 351024, 351025, 351029 },
           /*hasYBand*/ true, /*minY*/ -3258.0f, /*maxY*/ 0.0f,
           /*pullOutRadius*/ 0.0f, /*skirtRadius*/ 0.0f,

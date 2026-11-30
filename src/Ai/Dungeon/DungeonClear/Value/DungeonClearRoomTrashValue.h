@@ -48,6 +48,7 @@ private:
     // Last kept-count we emitted the exclusion-breakdown diagnostic for; the log
     // fires only on a change. SIZE_MAX so the first computation always logs.
     size_t lastLoggedKept = static_cast<size_t>(-1);
+    uint32 lastLoggedLinked = static_cast<uint32>(-1);  // Patchwerk 40 linked-count log gate
 };
 
 #endif

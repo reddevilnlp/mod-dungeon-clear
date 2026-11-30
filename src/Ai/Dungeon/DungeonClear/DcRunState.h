@@ -140,6 +140,14 @@ struct DcRunState
     // approach range, so each attempt gets a fresh budget.
     uint32      sealedMusterSince = 0;
 
+    // Naxxramas 40 Patchwerk only: the linked room-trash units that hold boss
+    // travel (DcPatchwerk40::HoldCount), written by the room-trash value each time
+    // it is calculated and read by the advance's room-aggro hold. Every live
+    // IP-linked unit counts, including ones the pickable list leaves out (inside
+    // his sphere, unreachable, behind a door); 0 once the RoomClearTimeout valve
+    // gives up. Always 0 everywhere else.
+    uint32      roomLinkedHold = 0;
+
     // === cross-bot leader-fight signals (were the g_* file-static maps) ============
     // Both are keyed, in the old design, by the LEADER's GUID and only ever read/
     // written for the resolved leader — i.e. they are facets of the leader's run.
