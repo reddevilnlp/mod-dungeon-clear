@@ -252,6 +252,18 @@ namespace
     // they are ordinary hostile trash that dies, and each HP threshold REPLACES
     // the previous spawner rather than stacking, so the stream stops at his death
     // — that is difficulty, not a fixed point the party can never move.
+    // --- Temple of Ahn'Qiraj (531) — Vekniss Drone (15300), class 3 ----------
+    //
+    // The BWL whelp shape again. The hive between Sartura and Fankriss holds 152
+    // drones on a TWENTY-FIVE-SECOND respawn (creature.spawntimesecs 25; every
+    // other AQ40 spawn is 360s or longer). Observed live: the tank parked near
+    // (-7913, 1385, -69), the pickers kept selecting the nearest freshly
+    // respawned drone, the party fought, rested for mana and repeated, and the
+    // run never reached Fankriss.
+    //
+    // NOT PACIFISM: a drone that aggros a bot (including through the AQ40
+    // `spell_aggro_drones` dummy) is still fought by the stock combat engine.
+    // This row only removes the clear's decision to go looking for one.
     DcNeverTargetRow const kRows[] =
     {
         { 576, 26793 },  // The Nexus — Crystalline Frayer (seed pod; unkillable until Ormorok dies)
@@ -264,6 +276,7 @@ namespace
         { 469, 14023 },  // Blackwing Lair — Corrupted Green Whelp  (see the class-3 note above)
         { 469, 14024 },  // Blackwing Lair — Corrupted Blue Whelp
         { 469, 14025 },  // Blackwing Lair — Corrupted Bronze Whelp
+        { 531, 15300 },  // Temple of Ahn'Qiraj — Vekniss Drone (152 drones, 25s respawn: infinite)
 
         // --- Halls of Reflection (668) ------------------------------------
         //

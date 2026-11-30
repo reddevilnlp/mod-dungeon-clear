@@ -164,6 +164,28 @@ TEST(DcNeverTargetRegistryTest, BlackwingLairRowsDoNotBanTheRestOfTheRaid)
     EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(469, 14026));
 }
 
+// --- Temple of Ahn'Qiraj (531) — the hive's Vekniss Drones ------------------
+//
+// 152 drones on a 25s respawn between Sartura and Fankriss: the BWL whelp shape.
+TEST(DcNeverTargetRegistryTest, AhnQirajVeknissDronesAreNeverAClearTarget)
+{
+    EXPECT_TRUE(DcNeverTargetRegistry::IsNeverTarget(531, 15300)) << "Vekniss Drone";
+}
+
+TEST(DcNeverTargetRegistryTest, AhnQirajRowDoesNotBanTheRestOfTheHive)
+{
+    // The hive's real trash respawns in 360s or more: killing it stays bought.
+    EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(531, 15229));  // Vekniss Soldier
+    EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(531, 15230));  // Vekniss Warrior
+    EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(531, 15233));  // Vekniss Guardian
+    EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(531, 15240));  // Vekniss Hive Crawler
+    EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(531, 15516));  // Battleguard Sartura
+    EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(531, 15510));  // Fankriss the Unyielding
+
+    // Scoping: the drone row is Ahn'Qiraj's alone.
+    EXPECT_FALSE(DcNeverTargetRegistry::IsNeverTarget(509, 15300));
+}
+
 // --- Blackrock Depths (230) — the Grim Guzzler's patrons -------------------
 //
 // Plugger Spazzring's ON_DEATH SmartAI turns all 68 patrons hostile, and he is
