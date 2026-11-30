@@ -105,9 +105,10 @@ TEST(DcNaxxramasTest, FourHorsemenOn25Man)
 TEST(DcNaxxramasTest, FourHorsemenOnIndividualProgression40Man)
 {
     // Individual Progression runs its 40-man Naxxramas at raid difficulty 2.
-    // Rows 16 to 19 are the Toxic Tunnel, Thaddius opening, Gothik pull and Horsemen muster objectives.
+    // Rows 16 to 20 are the Toxic Tunnel, Thaddius opening, Gothik pull, Horsemen muster and
+    // Kel'Thuzad muster objectives.
     ExpectHorsemen(DcDiffKey::Raid(RAID_DIFFICULTY_10MAN_HEROIC), kMograine, kRivendare,
-                   2519.95f, -2947.47f, 245.64f, 19, kHorsemenMusterAnchor);
+                   2519.95f, -2947.47f, 245.64f, 20, kHorsemenMusterAnchor);
 }
 
 namespace
@@ -829,6 +830,111 @@ TEST(DcNaxxramasTest, HorsemenMusterEngagesMograineThenHoldsUntilDone)
               BossStateGateVerdict::Restart);
     EXPECT_EQ(DecideBossStateGate(3, hold.bossStateClearMask, hold.restartOnBossStateMask),
               BossStateGateVerdict::Clear);
+}
+
+// --- Kel'Thuzad 40: muster inside the gate, then engage ----------------------
+
+namespace
+{
+    constexpr uint32 kSapphiron = 15989;  // DerivedBase's bit-13 row
+    constexpr uint32 kKelThuzad = 15990;  // DerivedBase's bit-14 row
+    constexpr uint32 kKelThuzadMusterEvent = 15;
+    constexpr uint32 kKelThuzadMusterAnchor = BossRosterRegistry::ObjectiveEntry(4);
+    constexpr uint32 kBossKelThuzadSlot = 14;  // BOSS_KELTHUZAD
+    constexpr uint32 kKelThuzad40 = 351019;
+    // IP's spawn of 351019, his aggro range (MoveInLineOfSight) and his gate (181228).
+    G3D::Vector3 const kKelThuzadSpawn{3746.41f, -5113.35f, 142.031f};
+    constexpr float kKelThuzadAggro = 50.0f;
+    G3D::Vector3 const kKelThuzadGate{3637.4f, -5090.35f, 143.231f};
+
+    float Distance2d(DungeonBossInfo const& row, G3D::Vector3 const& p)
+    {
+        return std::sqrt((row.x - p.x) * (row.x - p.x) + (row.y - p.y) * (row.y - p.y));
+    }
+}
+
+TEST(DcNaxxramasTest, KelThuzadMusterRunsBetweenSapphironAndKelThuzadOn40Man)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const muster = IndexOf(out, kKelThuzadMusterAnchor);
+    ASSERT_LT(muster, out.size());
+    DungeonBossInfo const& row = out[muster];
+    EXPECT_EQ(row.kind, DungeonAnchorKind::Objective);
+    EXPECT_EQ(row.eventId, kKelThuzadMusterEvent);
+    EXPECT_EQ(row.encounterIndex, 14u) << "Kel'Thuzad's bit is the order key";
+    EXPECT_EQ(IndexOf(out, kSapphiron) + 1, muster) << "the muster right after Sapphiron";
+    EXPECT_EQ(muster + 1, IndexOf(out, kKelThuzad)) << "Kel'Thuzad right after the muster";
+
+    for (Difficulty d : {RAID_DIFFICULTY_10MAN_NORMAL, RAID_DIFFICULTY_25MAN_NORMAL})
+    {
+        auto const other = BossRosterRegistry::Apply(kMap, DcDiffKey::Raid(d), DerivedBase());
+        EXPECT_EQ(IndexOf(other, kKelThuzadMusterAnchor), other.size()) << "difficulty " << d;
+    }
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kKelThuzadMusterEvent);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(ev->gate, DcDifficultyGate::HeroicOnly);
+}
+
+// Past the gate, which shuts on the fight, and twice his aggro range from him.
+TEST(DcNaxxramasTest, KelThuzadMusterStandsInsideTheGateOutOfHisReach)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const muster = IndexOf(out, kKelThuzadMusterAnchor);
+    ASSERT_LT(muster, out.size());
+    DungeonBossInfo const& row = out[muster];
+    EXPECT_GT(row.x, kKelThuzadGate.x + row.arriveRadius) << "inside the gate, on his side";
+    EXPECT_GT(Distance2d(row, kKelThuzadSpawn) - row.arriveRadius, 1.9f * kKelThuzadAggro);
+    EXPECT_NEAR(row.z, kKelThuzadGate.z, 1.0f) << "on the walkway, not the chamber floor";
+}
+
+// Done while the fight is on or won, due again after a wipe; the event ends on
+// the same states and starts over after the reset.
+TEST(DcNaxxramasTest, KelThuzadMusterIsDoneWhileTheFightIsOnAndDueAfterAWipe)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const muster = IndexOf(out, kKelThuzadMusterAnchor);
+    ASSERT_LT(muster, out.size());
+    DungeonBossInfo const& row = out[muster];
+    EXPECT_TRUE(row.opensEncounter);
+    EXPECT_EQ(row.doneBossStateIndex, static_cast<int32>(kBossKelThuzadSlot));
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*IN_PROGRESS*/ 1, 0), DcAnchorDoneVia::BossState);
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*DONE*/ 3, 0), DcAnchorDoneVia::BossState);
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*NOT_STARTED*/ 0, 0), DcAnchorDoneVia::None);
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*FAIL*/ 2, 0), DcAnchorDoneVia::None);
+
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kKelThuzadMusterEvent);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(ev->endBossStateIndex, static_cast<int32>(kBossKelThuzadSlot));
+    for (uint32 state : {1u, 3u})
+        EXPECT_TRUE(DcPartyWideChain::EndedBy(*ev, state)) << state;
+    for (uint32 state : {0u, 2u})
+        EXPECT_FALSE(DcPartyWideChain::EndedBy(*ev, state)) << state;
+}
+
+// The raid muster on the spot, then the tank engages him from there.
+TEST(DcNaxxramasTest, KelThuzadMusterMustersThenEngages)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const muster = IndexOf(out, kKelThuzadMusterAnchor);
+    ASSERT_LT(muster, out.size());
+    DungeonBossInfo const& row = out[muster];
+
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kKelThuzadMusterEvent);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(ev->activation, EventActivation::Anchored);
+    EXPECT_TRUE(ev->persistent);
+    EXPECT_FALSE(ev->partyWide) << "the muster gathers the raid; the engage is the tank's";
+    ASSERT_EQ(ev->steps.size(), 2u);
+    EXPECT_EQ(ev->steps[0].kind, EventStepKind::Custom);
+    EXPECT_EQ(ev->steps[0].hookId, DC_HOOK_RAID_MUSTER);
+    EXPECT_TRUE(ObjectiveHookRegistry::Has(ev->steps[0].hookId));
+    EXPECT_GT(ev->steps[0].timeoutMs, 0u);
+    EventStep const& engage = ev->steps[1];
+    EXPECT_EQ(engage.kind, EventStepKind::KillCreature);
+    EXPECT_EQ(engage.creatureEntry, kKelThuzad40);
+    EXPECT_TRUE(engage.engage);
+    EXPECT_GT(engage.radius, Distance2d(row, kKelThuzadSpawn) + row.arriveRadius) << "the search reaches him";
+    EXPECT_GT(engage.timeoutMs, 0u);
 }
 
 // --- the Toxic Tunnel: a late follower never walks back -----------------------

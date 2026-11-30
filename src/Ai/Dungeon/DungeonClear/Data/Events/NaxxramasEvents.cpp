@@ -192,6 +192,22 @@
 //
 // Ported from the old raid-dev branch (fix/naxx40-four-horsemen-objective,
 // 7c94517 + 716fef8), the pairing of the playerbots tactic's live clears.
+//
+// --- Kel'Thuzad 40: muster inside the gate, then engage ----------------------
+//
+// His boss row walked the tank through the gate and on at him, and the raid
+// muster only ran once the tank stood at the boss. Live 2026-11-30 14:21:36 the
+// encounter started with the tank 91yd from him and the muster ran 5s later, in
+// combat. His gate (181228) is a DOOR_TYPE_ROOM door: it shuts while
+// BOSS_KELTHUZAD reads IN_PROGRESS, so whoever is still behind it misses the fight.
+//
+// An ENCOUNTER OPENER objective on his DBC bit (14), ahead of his row, on the
+// walkway 11yd past the gate and 100yd from him (he aggroes at 50yd, IP
+// boss_kelthuzad_40 MoveInLineOfSight). Its event: the raid muster there, then
+// the tank engages him with the raid behind it. It ends when BOSS_KELTHUZAD reads
+// IN_PROGRESS or DONE and is due again after a wipe, like the Gothik pull. The
+// spot lies on the archived opening's surveyed leg from the gate (ef596f6,
+// 66f729d), not yet validated live.
 
 namespace
 {
@@ -323,6 +339,16 @@ namespace
     constexpr uint32 kHorsemenMusterObjective = 3;  // OBJ(3)
     // Inside the gate, where the playerbots Horsemen opening starts.
     constexpr float kHorsemenMusterX = 2555.9f, kHorsemenMusterY = -2996.4f, kHorsemenMusterZ = 241.4f;
+
+    // --- the Kel'Thuzad 40 muster --------------------------------------------
+    constexpr uint32 kEventKelThuzadMuster40 = 15;  // 40-man only
+    constexpr uint32 kKelThuzadBit = 14;              // DBC bit; Sapphiron is 13
+    constexpr uint32 kKelThuzadMusterObjective = 4;   // OBJ(4)
+    constexpr uint32 kKelThuzad40 = 351019;
+    // On the walkway from the gate (3637.4,-5090.35), 100yd from his spawn (3746.41,-5113.35).
+    constexpr float kKelThuzadMusterX = 3648.0f, kKelThuzadMusterY = -5092.6f, kKelThuzadMusterZ = 143.18f;
+    // The engage search reaches him from the muster spot.
+    constexpr float kKelThuzadSearchRadius = 120.0f;
 
     bool BossDone(InstanceScript* inst, uint32 bossId)
     {
@@ -474,6 +500,19 @@ void RegisterNaxxramasEvents(std::vector<DungeonEvent>& out)
                       .RestartOnBossState(DcBossStateBit(NOT_STARTED) | DcBossStateBit(FAIL))
                       .Timeout(900000)
                       .Build());
+
+    // Kel'Thuzad 40: muster inside the gate, out of his reach, then engage him.
+    // Over when the encounter starts.
+    out.push_back(EventBuilder(kMapId, kEventKelThuzadMuster40, "Muster for Kel'Thuzad")
+                      .Anchored(kKelThuzadBit)
+                      .Persistent()
+                      .HeroicOnly()
+                      .EndsWhenBossState(kBossKelThuzad, DcBossStateBit(IN_PROGRESS) | DcBossStateBit(DONE))
+                      .Custom(DC_HOOK_RAID_MUSTER)
+                      .Timeout(240000)
+                      .KillCreatureEngage(kKelThuzad40, 1, kKelThuzadSearchRadius)
+                      .Timeout(120000)
+                      .Build());
 }
 
 void RegisterNaxxramasRoster(std::vector<BossRosterPatch>& t)
@@ -520,5 +559,12 @@ void RegisterNaxxramasRoster(std::vector<BossRosterPatch>& t)
                                              kEventHorsemenMuster40);
     horsemen.doneBossStateIndex = kBossHorsemen;
     forty.add.push_back(std::move(horsemen));
+    DungeonBossInfo kelThuzad = MakeObjective(OBJ(kKelThuzadMusterObjective), kKelThuzadBit, kMapId,
+                                              "Muster for Kel'Thuzad", kKelThuzadMusterX, kKelThuzadMusterY,
+                                              kKelThuzadMusterZ, /*arriveRadius*/ 3.0f, /*gateEntry*/ 0, /*hook*/ 0,
+                                              kEventKelThuzadMuster40);
+    kelThuzad.doneBossStateIndex = kBossKelThuzad;
+    kelThuzad.opensEncounter = true;
+    forty.add.push_back(std::move(kelThuzad));
     t.push_back(std::move(forty));
 }
