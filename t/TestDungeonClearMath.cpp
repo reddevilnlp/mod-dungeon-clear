@@ -3468,6 +3468,23 @@ TEST(DungeonClearRoomTrashTest, RoomClearWalksInOnAnAbortedPullItWouldOtherwiseL
     EXPECT_TRUE(DungeonClearMath::ShouldRoomClearStandDownForPull(false, true, false));
 }
 
+// Naxx 40, 2026-11-30 02:21: with 54 linked room mobs alive and no driver for the
+// tick, boss travel glided the tank to Patchwerk's patrol stop. Inside the
+// room-clear window the advance holds until the linked room is clear.
+TEST(DungeonClearRoomTrashTest, AdvanceNeverApproachesARoomAggroBossWithLinkedTrashUp)
+{
+    // Linked trash alive, tank in the room: hold.
+    EXPECT_FALSE(DungeonClearMath::AdvanceMayApproachBoss(true, true, true));
+    // Still outside the room-clear window: walking in is safe (the window is
+    // wider than the boss's aggro sphere), and the room clear starts on arrival.
+    EXPECT_TRUE(DungeonClearMath::AdvanceMayApproachBoss(true, true, false));
+    // Room clear, or the RoomClearTimeout valve gave up: the boss is next.
+    EXPECT_TRUE(DungeonClearMath::AdvanceMayApproachBoss(true, false, true));
+    // Not a room-aggro boss: the gate never binds.
+    EXPECT_TRUE(DungeonClearMath::AdvanceMayApproachBoss(false, false, false));
+    EXPECT_TRUE(DungeonClearMath::AdvanceMayApproachBoss(false, true, true));
+}
+
 // sk-20261019-003633: the throne-side floor (Ambassador 29.9yd from the Emperor)
 // sorted ahead of both balconies, and every wake there met the full balconies. A
 // boss-side ring puts it behind everything, ledges included; outside the ring the

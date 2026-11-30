@@ -36,6 +36,7 @@
 #include "Ai/Dungeon/DungeonClear/DcApproachState.h"
 #include "Ai/Dungeon/DungeonClear/Data/BossPullbackRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DcEventDoorRegistry.h"
+#include "Ai/Dungeon/DungeonClear/Data/RoomAggroRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearApproach.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearMath.h"
@@ -2351,6 +2352,42 @@ bool DungeonClearAdvanceAction::Execute(Event /*event*/)
         return s == Step::ReturnTrue;
     if (Step s = TryBossNotPresentStall(st); s != Step::Continue)
         return s == Step::ReturnTrue;
+
+    // ROOM-AGGRO GATE. Everything below closes on the boss: the pursuit shortcut,
+    // the long path, the hop cluster. For a room-aggro boss (RoomAggroRegistry)
+    // whose linked room trash is still alive, the boss's engage brings the whole
+    // room with it, so boss travel must not walk at him at all while the tank is
+    // inside the room-clear window. The room is cleared pack by pack by the pull
+    // pipeline (rel 35) or the room-clear rung (rel 26), and both walk to the pack
+    // themselves. A tick that still reaches this rung has no driver this tick, so
+    // it holds. The rung above only held within the boss's sphere plus a margin,
+    // so a tick with no driver glided the tank across the rest of the room.
+    // Naxxramas 40, 2026-11-30 02:21: from (3072,-3220) to (3102,-3162), next to
+    // Patchwerk's patrol stop, with 54 linked mobs up. He aggroed at 22yd and 42
+    // elites came from 46-152yd.
+    // Loot and rest have already had their turn above. If nothing clears the room
+    // while the party is ready, the RoomClearTimeout valve in the room-trash value
+    // empties the list, and this opens again.
+    {
+        bool const roomAggro = RoomAggroRegistry::Find(bot->GetMapId(), next->entry) != nullptr;
+        bool const trashLeft =
+            roomAggro && !AI_VALUE(GuidVector, DcKey::RoomTrashRemaining).empty();
+        bool const inWindow =
+            trashLeft && DcEngageGeometry::WithinRoomClearWindow(bot, context, *next);
+        if (!DungeonClearMath::AdvanceMayApproachBoss(roomAggro, trashLeft, inWindow))
+        {
+            DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+            ClearStall(context);
+            SetPhase(context, "room pre-clear: holding, linked room trash alive");
+            LOG_DEBUG("playerbots.dungeonclear",
+                      "[DC:{}] advance held: {} linked room-trash unit(s) of {} still alive "
+                      "-> not approaching the boss ({:.1f}yd)",
+                      bot->GetName(),
+                      AI_VALUE(GuidVector, DcKey::RoomTrashRemaining).size(), next->name,
+                      engageDist);
+            return true;
+        }
+    }
 
     // Bookkeeping: on a boss change wipe the per-approach counters so a stale
     // count from the previous pull doesn't bleed into the new approach. The
