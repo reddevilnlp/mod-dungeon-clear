@@ -21,6 +21,7 @@
 #include "Ai/Dungeon/DungeonClear/DcRunState.h"
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
 #include "Ai/Dungeon/DungeonClear/Trigger/DungeonClearTriggers.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcMovement.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcThaddiusJumpDecision.h"
@@ -92,6 +93,10 @@ bool DungeonClearThaddiusJumpTrigger::IsActive()
     // Map first: registered in both engines on every bot, and everywhere outside
     // Naxxramas it must cost one integer compare.
     if (!bot || bot->isDead() || bot->GetMapId() != J::MAP_ID)
+        return false;
+    // Naxxramas 40 only: Naxxramas 10 / 25 share map 533 and keep the e792514
+    // Thaddius (no DC jump rung).
+    if (!DcDifficulty::IsNaxx40Run(bot->GetMap()))
         return false;
     if (bot->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED | UNIT_STATE_ROOT))
         return false;

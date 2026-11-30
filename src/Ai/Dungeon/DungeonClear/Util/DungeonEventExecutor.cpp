@@ -44,6 +44,7 @@
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
 #include "Ai/Dungeon/DungeonClear/Util/ChunkedPathfinder.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcBreathProvision.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyWideChain.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcCombatFlag.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearMath.h"
@@ -244,8 +245,17 @@ namespace
             // the same point.) Drop any stale follow spline first so it can't drag
             // them back toward the lip. The fan stays compact at raid size — see
             // DungeonClearMath::RelocationFanOffset.
+            // Naxxramas 40 only; everywhere else the e792514 linear spiral.
             float dx = 0.0f, dy = 0.0f;
-            DungeonClearMath::RelocationFanOffset(idx, leader->GetOrientation(), dx, dy);
+            if (DcDifficulty::IsNaxx40Run(leader->GetMap()))
+                DungeonClearMath::RelocationFanOffset(idx, leader->GetOrientation(), dx, dy);
+            else
+            {
+                float const angle = leader->GetOrientation() + static_cast<float>(idx) * 0.7f;
+                float const off = 1.5f + 0.5f * static_cast<float>(idx);
+                dx = std::cos(angle) * off;
+                dy = std::sin(angle) * off;
+            }
             float const tx = lx + dx;
             float const ty = ly + dy;
 
@@ -1178,6 +1188,30 @@ StepResult DungeonEventExecutor::RunStep(Player* bot, AiObjectContext* context,
             // fight: a leader that still has to walk to the checkpoint after it
             // ran out walks and fires, rather than waiting the bound out again
             // (see DungeonClearMath::RelocationCombatHold).
+            //
+            // Naxxramas 40 only. Everywhere else the e792514 hold: re-armed after
+            // it runs out, and cleared on every tick that passes it.
+            if (!DcDifficulty::IsNaxx40Run(bot->GetMap()))
+            {
+                if (DcCombatFlag::AnyPartyHeldByLiveEnemy(bot, DC_FIGHT_HOLDER_RADIUS))
+                {
+                    if (!prog.relocationCombatHoldMs)
+                        prog.relocationCombatHoldMs = nowMs;
+                    if (getMSTimeDiff(prog.relocationCombatHoldMs, nowMs) < DC_RELOCATION_COMBAT_HOLD_MS)
+                    {
+                        prog.stepStartMs = nowMs;
+                        prog.progressMs = nowMs;
+                        return StepResult::Running;
+                    }
+                    LOG_INFO("playerbots.dungeonclear",
+                             "[dungeon-clear] {}: party still fighting after {} ms at the "
+                             "relocation checkpoint -> teleporting anyway and dropping the "
+                             "leftover combat",
+                             bot->GetName(), getMSTimeDiff(prog.relocationCombatHoldMs, nowMs));
+                }
+                prog.relocationCombatHoldMs = 0;
+            }
+            else
             {
                 uint32 const holdStartMs = prog.relocationCombatHoldMs;
                 switch (DungeonClearMath::RelocationCombatHold(
@@ -1646,7 +1680,14 @@ EventDriveOutcome DungeonEventExecutor::Drive(Player* bot, AiObjectContext* cont
     // BeginEvent owns WHICH clocks are re-based; see it for why the escort ones
     // are among them.
     if (prog.eventId != ev.id)
+    {
+        // BeginEvent re-bases the relocation combat hold since e4242be. Outside
+        // Naxxramas 40 keep the e792514 behaviour, which carried it across.
+        uint32 const keptRelocationHoldMs = prog.relocationCombatHoldMs;
         prog.BeginEvent(ev.id, now);
+        if (!DcDifficulty::IsNaxx40Run(bot ? bot->GetMap() : nullptr))
+            prog.relocationCombatHoldMs = keptRelocationHoldMs;
+    }
     // A gap since the last drive means this is a FRESH activation — a new run /
     // re-enter, or the event lapsed (condition went false) and re-fired — NOT a
     // tick-to-tick continuation. Restart from step 0 so the whole chain (e.g.

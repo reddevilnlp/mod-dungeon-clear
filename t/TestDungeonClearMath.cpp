@@ -6,6 +6,7 @@
 #include "gtest/gtest.h"
 #include "DungeonClearMath.h"
 #include "DcProgressWatchdog.h"
+#include "DcEncounterChests.h"
 
 #include <limits>
 
@@ -3819,4 +3820,51 @@ TEST(DungeonClearRelocationHoldTest, FanStaysCompactAtRaidSize)
     DungeonClearMath::RelocationFanOffset(20, 0.0f, ax, ay);
     DungeonClearMath::RelocationFanOffset(21, 0.0f, bx, by);
     EXPECT_GT(std::hypot(ax - bx, ay - by), 1.0f);
+}
+
+// ---------------------------------------------------------------------------
+// Outside Naxxramas 40 the room-trash pick runs as at e792514. NearestRoomTrash
+// passes isAbortTarget = false there, so the refused tier is the lane refusal
+// alone and an aborted pack that is nearest stays the pick, exactly as before
+// a4632fc. Inside Naxx 40 the same pack goes to the back.
+TEST(DungeonClearRoomTrashTest, OutsideNaxx40TheAbortedPackKeepsItsE792514Place)
+{
+    std::vector<float> const dist = {10.0f, 20.0f, 30.0f};
+    for (int lanes = 0; lanes < 8; ++lanes)
+    {
+        std::vector<bool> e792514;   // InLaneRefused alone
+        std::vector<bool> legacy;    // RoomTrashPickRefused(lane, naxx40 && abort) with naxx40 false
+        for (int i = 0; i < 3; ++i)
+        {
+            bool const lane = lanes & (1 << i);
+            e792514.push_back(lane);
+            legacy.push_back(DungeonClearMath::RoomTrashPickRefused(lane, /*naxx40 && abort*/ false));
+        }
+        EXPECT_EQ(DungeonClearMath::PickRoomTrashIndex(dist, legacy),
+                  DungeonClearMath::PickRoomTrashIndex(dist, e792514));
+    }
+    // Naxx 40: pack 0 aborted, no lane refused -> pack 1.
+    EXPECT_EQ(DungeonClearMath::PickRoomTrashIndex(
+                  dist, {DungeonClearMath::RoomTrashPickRefused(false, true), false, false}),
+              1);
+}
+
+// Outside Naxxramas 40 the loot policy keeps the e792514 encounter-chest list:
+// the Four Horsemen chests (Naxx 10 / 25 / 40) are not on it. Naxx 40 keeps
+// the full list.
+TEST(DcEncounterChestsTest, OutsideNaxx40TheListIsTheE792514One)
+{
+    for (uint32_t e : {169243u, 190663u, 193597u, 191349u, 193603u, 190586u, 193996u})
+    {
+        EXPECT_TRUE(DcEncounterChests::IsEncounterChestFor(e, false)) << e;
+        EXPECT_TRUE(DcEncounterChests::IsEncounterChestFor(e, true)) << e;
+    }
+    for (uint32_t e : {181366u, 193426u, 361000u})
+    {
+        EXPECT_FALSE(DcEncounterChests::IsEncounterChestFor(e, false)) << e;
+        EXPECT_TRUE(DcEncounterChests::IsEncounterChestFor(e, true)) << e;
+    }
+    EXPECT_EQ(DcEncounterChests::LEGACY_ENTRIES.size(), 7u);
+    EXPECT_FALSE(DcEncounterChests::IsEncounterChestFor(75298, false));
+    EXPECT_FALSE(DcEncounterChests::IsEncounterChestFor(75298, true));
 }

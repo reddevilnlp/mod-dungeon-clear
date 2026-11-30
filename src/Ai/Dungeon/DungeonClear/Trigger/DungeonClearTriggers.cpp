@@ -34,6 +34,7 @@
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 #include "Ai/Dungeon/DungeonClear/Util/ChunkedPathfinder.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcCombatFlag.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcEngageGeometry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcHazard.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcLootPolicy.h"
@@ -785,6 +786,19 @@ bool DungeonClearRoomTrashTrigger::IsActive()
     // the walk-in engage, and nothing else in pull mode engages a room pack off
     // the corridor, so this rung walks in on it rather than leave the tick to
     // Advance (Naxx 40 Patchwerk wipe, 2026-11-30 02:21).
+    //
+    // Naxxramas 40 only. Everywhere else this rung runs exactly as at e792514:
+    // stand down in pull mode or a patrol hold, else engage the nearest pick.
+    if (!DcDifficulty::IsNaxx40Run(map))
+    {
+        if (AI_VALUE(bool, DcKey::PullModeCurrent) ||
+            AI_VALUE(DcPullContext&, DcKey::PullContext).decision == DcPullDecisionCode::PatrolHold)
+            return false;
+        if (!IsBetweenPullsReady(bot, context))
+            return false;
+        return DcTargeting::NearestRoomTrash(bot, context) != nullptr;
+    }
+
     DcPullContext const& pull = AI_VALUE(DcPullContext&, DcKey::PullContext);
     bool const pullMode = AI_VALUE(bool, DcKey::PullModeCurrent);
     bool const patrolHold = pull.decision == DcPullDecisionCode::PatrolHold;

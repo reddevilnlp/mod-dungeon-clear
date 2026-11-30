@@ -60,6 +60,7 @@
 #include "Ai/Dungeon/DungeonClear/Value/DungeonClearLiveBossValue.h"
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
 
 namespace
 {
@@ -280,7 +281,10 @@ bool DcLootPolicy::MaybeSkipUnworthyLoot(PlayerbotAI* botAI)
             // skill lock — skillId carries that profession — so exclude them;
             // every non-chest gameobject (fishing hole, lever, quest object) is
             // excluded by type.
-            keep = (!ignoreChests || DcEncounterChests::IsEncounterChest(go->GetEntry())) &&
+            // Outside Naxxramas 40 the e792514 list (DcEncounterChests::LEGACY_ENTRIES).
+            keep = (!ignoreChests ||
+                    DcEncounterChests::IsEncounterChestFor(go->GetEntry(),
+                                                           DcDifficulty::IsNaxx40Run(bot->GetMap()))) &&
                    go->GetGoType() == GAMEOBJECT_TYPE_CHEST &&
                    target.skillId != SKILL_HERBALISM && target.skillId != SKILL_MINING;
         }
@@ -374,8 +378,10 @@ std::string DcLootPolicy::DescribePendingBossLoot(Player* driver, std::vector<Du
 
     // An encounter whose reward is a chest (Cache of Eregos, Dark Runed Chest on
     // a last boss) leaves nothing on the corpse: the chest is the loot.
-    if (GameObject* chest = FindUnopenedEncounterChest(driver, kPendingBossLootRange))
-        return chest->GetName() + " has not been opened";
+    // Naxxramas 40 only; everywhere else the e792514 check (rolls, corpses).
+    if (DcDifficulty::IsNaxx40Run(driver->GetMap()))
+        if (GameObject* chest = FindUnopenedEncounterChest(driver, kPendingBossLootRange))
+            return chest->GetName() + " has not been opened";
 
     Map* map = driver->GetMap();
     if (!map)

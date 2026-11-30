@@ -64,6 +64,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/RoomAggroRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTickMemo.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonEventExecutor.h"
 #include "Ai/Dungeon/DungeonClear/DcPullContext.h"
 #include "Ai/Dungeon/DungeonClear/Util/ChunkedPathfinder.h"
@@ -1431,6 +1432,7 @@ Unit* DcTargeting::NearestRoomTrash(Player* bot, AiObjectContext* ctx)
     // A boss-side ring (RoomAggroBoss::bossSideLastRadius) pulls the packs flanking
     // the boss after everything else, refused packs included (PickRoomTrashIndex).
     RoomPickOrder const order = RoomPickOrderFor(bot, ctx);
+    bool const naxx40 = DcDifficulty::IsNaxx40Run(bot->GetMap());
 
     std::vector<float> dist;
     std::vector<bool> refused;
@@ -1446,10 +1448,11 @@ Unit* DcTargeting::NearestRoomTrash(Player* bot, AiObjectContext* ctx)
             order.boss ? order.boss->GetExactDist2d(u) : -1.0f, order.bossSideLast));
         // A pack the last pull gave up on goes after the others
         // (RoomTrashPickRefused), so the pull picks the next pack instead of
-        // re-resolving the aborted one and deferring it every tick.
+        // re-resolving the aborted one and deferring it every tick. Naxxramas 40
+        // only: elsewhere the tier is the lane refusal alone, as at e792514.
         refused.push_back(DungeonClearMath::RoomTrashPickRefused(
             InLaneRefused(pull, u->GetGUID()),
-            !pull.abortTarget.IsEmpty() && u->GetGUID() == pull.abortTarget));
+            naxx40 && !pull.abortTarget.IsEmpty() && u->GetGUID() == pull.abortTarget));
         ring.push_back(order.InRing(u));
     }
     int const idx = DungeonClearMath::PickRoomTrashIndex(dist, refused, ring);

@@ -1022,3 +1022,40 @@ TEST(DcNaxxramasTest, ThaddiusJumpSendsAFallenBotBackUpNotAlongTheFloor)
     EXPECT_EQ(under.act, Act::WalkUp);
     EXPECT_GT(under.z, 310.0f);
 }
+
+// --- the Naxx-40-only switch (DcDifficulty::IsNaxx40) ---------------------------
+//
+// Every behaviour change on feat/naxx40 after e792514 branches on this. It is
+// map 533 at raid difficulty 2 (mod-individual-progression's 40-man) and
+// nothing else: Naxxramas 10 / 25 share the map, and no other map matches.
+TEST(DcNaxxramasTest, Naxx40KeyIsMap533RaidDifficulty2Only)
+{
+    EXPECT_TRUE(DcDifficulty::IsNaxx40(533, DcDiffKey::Raid(RAID_DIFFICULTY_10MAN_HEROIC)));
+    EXPECT_FALSE(DcDifficulty::IsNaxx40(533, DcDiffKey::Raid(RAID_DIFFICULTY_10MAN_NORMAL)));
+    EXPECT_FALSE(DcDifficulty::IsNaxx40(533, DcDiffKey::Raid(RAID_DIFFICULTY_25MAN_NORMAL)));
+    EXPECT_FALSE(DcDifficulty::IsNaxx40(533, DcDiffKey::Raid(RAID_DIFFICULTY_25MAN_HEROIC)));
+    EXPECT_FALSE(DcDifficulty::IsNaxx40(533, DcDiffKey::Dungeon(2)));
+    for (uint32 map : {409u, 469u, 531u, 532u, 603u, 615u, 616u})
+        for (uint32 d = 0; d < 4; ++d)
+            EXPECT_FALSE(DcDifficulty::IsNaxx40(map, DcDiffKey::Raid(d))) << map << "/" << d;
+}
+
+// ResumeAlongWalk is pure data: only events that opt in change, and every one
+// that does is a Naxxramas heroic-gated event, which on map 533 only the 40-man
+// (raid difficulty 2) runs. Without the flag StartStep is step 0, the e792514
+// start (DcPartyWideChainTest.ResumeIsOffUnlessAsked pins the flag-off case).
+TEST(DcNaxxramasTest, ResumeAlongWalkIsSetOnlyOnNaxx40Events)
+{
+    int flagged = 0;
+    for (DungeonEvent const& ev : DungeonEventRegistry::AllEvents())
+    {
+        if (!ev.chainResumeAlongWalk)
+            continue;
+        ++flagged;
+        EXPECT_EQ(ev.mapId, kMap) << ev.name;
+        EXPECT_EQ(ev.gate, DcDifficultyGate::HeroicOnly) << ev.name;
+        EXPECT_FALSE(DcGateMatches(ev.gate, DcDiffKey::Raid(RAID_DIFFICULTY_10MAN_NORMAL))) << ev.name;
+        EXPECT_FALSE(DcGateMatches(ev.gate, DcDiffKey::Raid(RAID_DIFFICULTY_25MAN_NORMAL))) << ev.name;
+    }
+    EXPECT_GE(flagged, 1);
+}

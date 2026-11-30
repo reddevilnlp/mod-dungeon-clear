@@ -41,6 +41,21 @@ namespace DcEncounterChests
         return std::find(ENTRIES.begin(), ENTRIES.end(), goEntry) != ENTRIES.end();
     }
 
+    // The list as it stood at e792514, before the three Four Horsemen chests.
+    // Outside Naxxramas 40 the loot policy keeps exactly these: 181366 / 193426
+    // are Naxxramas 10 / 25 chests, so listing them everywhere would change
+    // those raids too.
+    inline constexpr std::array<uint32_t, 7> LEGACY_ENTRIES = {
+        169243, 190663, 193597, 191349, 193603, 190586, 193996,
+    };
+
+    inline constexpr bool IsEncounterChestFor(uint32_t goEntry, bool naxx40)
+    {
+        return naxx40 ? IsEncounterChest(goEntry)
+                      : std::find(LEGACY_ENTRIES.begin(), LEGACY_ENTRIES.end(), goEntry) !=
+                            LEGACY_ENTRIES.end();
+    }
+
     // --- The leader's hold for an unopened encounter chest -------------------
     // Listing a chest only stops the loot policy from throwing it away. The stock
     // pipeline still sees a gameobject only within Playerbots.LootDistance (15yd

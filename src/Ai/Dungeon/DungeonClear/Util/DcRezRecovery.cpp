@@ -11,6 +11,7 @@
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcCombatFlag.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcLeaderSignal.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRunWing.h"
@@ -388,7 +389,8 @@ namespace
                 // as if the member stayed dead into the next pull (Naxxramas 40,
                 // Heigan -> Loatheb, 2026-11-29: Malva announced unraisable at
                 // 21:13:25, already back up and drinking at 21:15:23).
-                if (run.rezBlockedSinceMs != 0)
+                // Naxxramas 40 only; elsewhere the announce stays deduped, as at e792514.
+                if (run.rezBlockedSinceMs != 0 && DcDifficulty::IsNaxx40Run(bot->GetMap()))
                     run.rezAnnounceMs = 0;
                 run.rezBlockedSinceMs = 0;
             }
@@ -922,8 +924,12 @@ namespace DcRezRecovery
         // pulled it, and it is keyed only by boss entry — so the walk back would
         // re-pull the same boss straight through a "Ready" gate, unrested and
         // unbuffed. Forget it: the next boss anchor arms a fresh muster.
-        run.musterBossEntry = 0;
-        run.musterPhase = 0;
+        // Naxxramas 40 only; elsewhere the muster state is kept, as at e792514.
+        if (DcDifficulty::IsNaxx40Run(map))
+        {
+            run.musterBossEntry = 0;
+            run.musterPhase = 0;
+        }
 
         if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
             DcStatusPublisher::SendAddonMessage(

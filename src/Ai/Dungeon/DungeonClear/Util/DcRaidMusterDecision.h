@@ -80,6 +80,10 @@ namespace DcRaidMusterDecision
         // Dead-healer stretch of the ceiling.
         bool          deadHealer = false;      // a healer is dead in the instance
         std::uint32_t deadHealerGraceMs = 0;   // extra ceiling while one is (0 = none)
+        // Close every rebuff window on a SUCCESSFUL round too (see Rebuffing).
+        // The glue sets it false outside Naxxramas 40: with it false, rearmGapMs
+        // 0 and deadHealer false, Decide is the e792514 decision exactly.
+        bool          cancelRebuffOnDone = true;
     };
 
     struct Verdict
@@ -183,7 +187,7 @@ namespace DcRaidMusterDecision
                     // Done can mean "the buffs that matter are up" while some
                     // bot's window is still open (see RebuffSettled); close
                     // them all so buffing never bleeds into the pull.
-                    v.cancelRebuff = true;
+                    v.cancelRebuff = in.cancelRebuffOnDone;
                 }
                 else if (TimedOut(in, in.rebuffTimeoutMs))
                 {

@@ -593,3 +593,141 @@ TEST(DcRaidBuffCoverageTest, FullyBuffedRaidMissesNothing)
     EXPECT_EQ(r.missing, 0u);
     EXPECT_EQ(Cov::Describe(r), "");
 }
+
+// ---------------------------------------------------------------------------
+// Outside Naxxramas 40 the muster must decide exactly as at e792514.
+// DcRaidMuster::Holds sends every other raid to HoldsE792514, which leaves the
+// re-arm and dead-healer inputs at their defaults and turns cancelRebuffOnDone
+// off. This is the e792514 Decide, copied verbatim, and the test sweeps every
+// phase against a grid of inputs and clocks.
+namespace E792514
+{
+    using DcRaidMusterDecision::Verdict;
+
+    inline bool Expired(std::uint32_t nowMs, std::uint32_t sinceMs, std::uint32_t budgetMs)
+    {
+        return budgetMs != 0 && sinceMs != 0 && nowMs - sinceMs >= budgetMs;
+    }
+
+    inline bool TimedOut(Inputs const& in, std::uint32_t budgetMs)
+    {
+        return E792514::Expired(in.nowMs, in.phaseSinceMs, budgetMs);
+    }
+
+    inline Verdict Decide(Phase current, Inputs const& in)
+    {
+        Verdict v;
+
+        if (current != Phase::Idle && current != Phase::Ready &&
+            E792514::Expired(in.nowMs, in.armedSinceMs, in.totalTimeoutMs))
+        {
+            v.phase = Phase::Ready;
+            v.hold = false;
+            v.cancelRebuff = true;
+            v.timedOut = true;
+            return v;
+        }
+
+        switch (current)
+        {
+            case Phase::Idle:
+                v.phase = Phase::Resting;
+                v.hold = true;
+                return v;
+
+            case Phase::Resting:
+                if (in.staged && in.topped)
+                {
+                    v.phase = Phase::Rebuffing;
+                    v.beginRebuff = true;
+                }
+                else if (E792514::TimedOut(in, in.restTimeoutMs))
+                {
+                    v.phase = Phase::Rebuffing;
+                    v.beginRebuff = true;
+                    v.timedOut = true;
+                }
+                else
+                    v.phase = Phase::Resting;
+                v.hold = true;
+                return v;
+
+            case Phase::Rebuffing:
+                if (in.rebuffDone)
+                    v.phase = Phase::Ready;
+                else if (E792514::TimedOut(in, in.rebuffTimeoutMs))
+                {
+                    v.phase = Phase::Ready;
+                    v.cancelRebuff = true;
+                    v.timedOut = true;
+                }
+                else
+                {
+                    v.phase = Phase::Rebuffing;
+                    v.hold = true;
+                    return v;
+                }
+                v.hold = false;
+                return v;
+
+            case Phase::Ready:
+            default:
+                v.phase = Phase::Ready;
+                v.hold = false;
+                return v;
+        }
+    }
+}
+
+TEST(DcRaidMusterTest, LegacyInputsMatchE792514Decide)
+{
+    int compared = 0;
+    for (Phase p : { Phase::Idle, Phase::Resting, Phase::Rebuffing, Phase::Ready })
+        for (int bits = 0; bits < 8; ++bits)
+            for (std::uint32_t since : { 0u, 1000u, 50000u })
+                for (std::uint32_t armed : { 0u, 1000u, 30000u })
+                    for (std::uint32_t now : { 1000u, 20000u, 40000u, 61000u, 100000u })
+                        for (std::uint32_t budget : { 0u, 1u })
+                        {
+                            Inputs in;
+                            in.staged = bits & 1;
+                            in.topped = bits & 2;
+                            in.rebuffDone = bits & 4;
+                            in.nowMs = now;
+                            in.phaseSinceMs = since;
+                            in.armedSinceMs = armed;
+                            in.restTimeoutMs = budget ? 35000 : 0;
+                            in.rebuffTimeoutMs = budget ? 25000 : 0;
+                            in.totalTimeoutMs = budget ? 60000 : 0;
+                            // What HoldsE792514 sets: the new inputs stay at
+                            // their defaults, cancel-on-done is off.
+                            in.cancelRebuffOnDone = false;
+
+                            auto const a = Decide(p, in);
+                            auto const b = E792514::Decide(p, in);
+                            EXPECT_EQ(static_cast<int>(a.phase), static_cast<int>(b.phase));
+                            EXPECT_EQ(a.hold, b.hold);
+                            EXPECT_EQ(a.beginRebuff, b.beginRebuff);
+                            EXPECT_EQ(a.cancelRebuff, b.cancelRebuff);
+                            EXPECT_EQ(a.timedOut, b.timedOut);
+                            EXPECT_FALSE(a.rearmed);
+                            ++compared;
+                        }
+    EXPECT_EQ(compared, 4 * 8 * 3 * 3 * 5 * 2);
+}
+
+// The Naxxramas 40 muster keeps its 94a3316 behaviour: a successful round
+// still closes every window (the default input).
+TEST(DcRaidMusterTest, Naxx40StillCancelsWindowsOnSuccessfulRound)
+{
+    Inputs in;
+    in.rebuffDone = true;
+    in.nowMs = 5000;
+    in.phaseSinceMs = 1000;
+    auto const v = Decide(Phase::Rebuffing, in);
+    EXPECT_EQ(static_cast<int>(v.phase), static_cast<int>(Phase::Ready));
+    EXPECT_TRUE(v.cancelRebuff);
+
+    in.cancelRebuffOnDone = false;
+    EXPECT_FALSE(Decide(Phase::Rebuffing, in).cancelRebuff);
+}

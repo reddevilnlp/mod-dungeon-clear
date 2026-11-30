@@ -67,6 +67,26 @@ namespace DcDifficulty
     // whole grid system dumped into their namespace. null map -> default key
     // (dungeon normal).
     DcDiffKey Of(Map const* map);
+
+    // NAXXRAMAS 40 (mod-individual-progression): map 533 at raid difficulty 2
+    // (RAID_DIFFICULTY_10MAN_HEROIC), creatures 351000+. Naxxramas 10 / 25 are
+    // the same map at difficulty 0 / 1 and do NOT match.
+    //
+    // The one switch for the Naxx-40-only behaviour that landed on feat/naxx40
+    // after e792514 (encounter-chest hold, raid-muster rework, wing-portal combat
+    // hold and relocation fan, room-trash abort tier, advance room-aggro hold,
+    // Thaddius jump). Every such site branches on this, and outside Naxx 40 the
+    // e792514 code path runs unchanged.
+    inline constexpr uint32 NAXX40_MAP_ID = 533;
+
+    inline bool IsNaxx40(uint32 mapId, DcDiffKey const& key)
+    {
+        return mapId == NAXX40_MAP_ID && key.isRaid &&
+               key.difficulty == RAID_DIFFICULTY_10MAN_HEROIC;
+    }
+
+    // IsNaxx40 for a live map; null map -> false.
+    bool IsNaxx40Run(Map const* map);
 }
 
 #endif  // _PLAYERBOT_DCDIFFICULTY_H

@@ -13,6 +13,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcBossStandDown.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcCombatFlag.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcLeaderSignal.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyState.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyWideChain.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPullPlanner.h"
@@ -278,7 +279,8 @@ namespace DcStrandedRecovery
         // to walk in is a bot the muster will otherwise wait its whole budget on.
         // Naxxramas 40, Loatheb (2026-11-29): Pardurso out of range from 21:18:27,
         // rescued at 21:18:56, the pull released on a spent budget at 21:19:00.
-        if (MusterIsStaging(driver))
+        // Naxxramas 40 only: elsewhere the run-wide fuse, as at e792514.
+        if (DcDifficulty::IsNaxx40Run(bot->GetMap()) && MusterIsStaging(driver))
         {
             uint32 const musterMs = DcSettings::GetUInt(bot, "RaidMusterStragglerSecs") * 1000;
             if (musterMs && (in.noProgressTimeoutMs == 0 || musterMs < in.noProgressTimeoutMs))
@@ -352,9 +354,18 @@ namespace DcStrandedRecovery
             // Fan the strays out a little around the tank so they don't stack on
             // one point, and drop any stale follow spline that would otherwise drag
             // them straight back toward wherever they were stuck. Compact at raid
-            // size — see DungeonClearMath::RelocationFanOffset.
+            // size — see DungeonClearMath::RelocationFanOffset. Naxxramas 40 only;
+            // everywhere else the e792514 linear spiral.
             float dx = 0.0f, dy = 0.0f;
-            DungeonClearMath::RelocationFanOffset(moved, leader->GetOrientation(), dx, dy);
+            if (DcDifficulty::IsNaxx40Run(leader->GetMap()))
+                DungeonClearMath::RelocationFanOffset(moved, leader->GetOrientation(), dx, dy);
+            else
+            {
+                float const angle = leader->GetOrientation() + static_cast<float>(moved) * 0.7f;
+                float const off = 1.5f + 0.5f * static_cast<float>(moved);
+                dx = std::cos(angle) * off;
+                dy = std::sin(angle) * off;
+            }
             float const tx = lx + dx;
             float const ty = ly + dy;
 

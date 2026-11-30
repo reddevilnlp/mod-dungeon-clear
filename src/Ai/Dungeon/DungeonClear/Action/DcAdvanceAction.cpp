@@ -37,6 +37,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/BossPullbackRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DcEventDoorRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/RoomAggroRegistry.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearApproach.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearMath.h"
@@ -773,6 +774,10 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryLootYield(AdvanceS
 // is on the stack the loot yield owns the wait exactly as for a corpse.
 DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryEncounterChest()
 {
+    // Naxxramas 40 only: everywhere else the advance runs as at e792514, which
+    // had no chest hold.
+    if (!DcDifficulty::IsNaxx40Run(bot->GetMap()))
+        return Step::Continue;
     switch (DcLootPolicy::HoldForEncounterChest(botAI))
     {
         case DcLootPolicy::ChestHold::Walking:
@@ -2368,6 +2373,8 @@ bool DungeonClearAdvanceAction::Execute(Event /*event*/)
     // Loot and rest have already had their turn above. If nothing clears the room
     // while the party is ready, the RoomClearTimeout valve in the room-trash value
     // empties the list, and this opens again.
+    // Naxxramas 40 only: everywhere else boss travel runs as at e792514.
+    if (DcDifficulty::IsNaxx40Run(bot->GetMap()))
     {
         bool const roomAggro = RoomAggroRegistry::Find(bot->GetMapId(), next->entry) != nullptr;
         bool const trashLeft =

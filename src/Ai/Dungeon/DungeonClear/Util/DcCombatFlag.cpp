@@ -7,6 +7,7 @@
 
 #include "Ai/Dungeon/DungeonClear/DcApproachState.h"
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcEngageGeometry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTickMemo.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearMath.h"
@@ -301,6 +302,23 @@ namespace DcCombatFlag
             // DungeonClearMath::AnyMemberHeldWithinScanCap for the raid that
             // counting them stalled.
             constexpr int kMaxMemberScans = 12;
+            // Naxxramas 40 only. Everywhere else the e792514 cap: every same-map
+            // member counts toward it, flagged or not.
+            if (!DcDifficulty::IsNaxx40Run(bot->GetMap()))
+            {
+                int scanned = 0;
+                for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                {
+                    Player* member = ref->GetSource();
+                    if (!member || member == bot || member->GetMapId() != bot->GetMapId())
+                        continue;
+                    if (++scanned > kMaxMemberScans)
+                        return true;
+                    if (IsHeldByLiveEnemy(member, radius))
+                        return true;
+                }
+                return false;
+            }
             std::vector<Player*> members;
             for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
             {

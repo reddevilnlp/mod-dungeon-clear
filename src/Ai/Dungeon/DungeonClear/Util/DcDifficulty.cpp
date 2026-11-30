@@ -15,4 +15,9 @@ namespace DcDifficulty
             return {};
         return { map->IsRaid(), static_cast<uint8>(map->GetDifficulty()) };
     }
+
+    bool IsNaxx40Run(Map const* map)
+    {
+        return map && IsNaxx40(map->GetId(), Of(map));
+    }
 }
