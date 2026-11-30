@@ -60,6 +60,11 @@ AC_ADD_SCRIPT("${CMAKE_CURRENT_LIST_DIR}/src")
 
 AC_ADD_CONFIG_FILE("${CMAKE_CURRENT_LIST_DIR}/conf/mod_dungeon_clear.conf.dist")
 
+# New files added: Action/DcThaddiusJumpAction.cpp, Util/DcThaddiusJumpDecision.h
+#   (Naxxramas Thaddius: once both adds are down, every member off his platform
+#    walks up to an add platform's jump point and jumps across, and again if it
+#    misses. Playerbots' pathed moves take the floor, which ends under the
+#    platform.)
 # New files added: Action/DcLyceumCloseUpAction.cpp, Util/DcLyceumCloseUpDecision.h
 #   (BRD Lyceum: in a fight inside the room every member stands within 15yd of
 #    the tank — the combat-engine rung that walks a member back, plus the

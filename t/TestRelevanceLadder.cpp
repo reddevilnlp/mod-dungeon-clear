@@ -429,6 +429,28 @@ TEST(DungeonClearRelevanceTest, PartyChainOutranksEveryRungThatStopsACrossing)
     EXPECT_GT(DcRel::BreakStuckCombat, DcRel::PartyChain);
 }
 
+TEST(DungeonClearRelevanceTest, ThaddiusJumpOutranksThePathedMovesThatTakeTheFloor)
+{
+    // Playerbots' Thaddius transition and polarity actions run at 61: their
+    // pathed moves are the floor route that ends under the platform.
+    EXPECT_GT(DcRel::ThaddiusJump, 61.0f);
+    EXPECT_GT(DcRel::ThaddiusJump, DcRel::EventDueCombat);
+    EXPECT_GT(DcRel::ThaddiusJump, DcRel::HoldFire);
+    EXPECT_GT(DcRel::ThaddiusJump, DcRel::StayAtCamp);
+    EXPECT_GT(DcRel::ThaddiusJump, DcRel::HazardVacate);
+    EXPECT_GT(DcRel::ThaddiusJump, DcRel::HealReposition);
+    EXPECT_GT(DcRel::ThaddiusJump, DcRel::AssistCampCombat);
+    EXPECT_GT(DcRel::ThaddiusJump, DcRel::RezParty);
+    EXPECT_GT(DcRel::ThaddiusJump, DcRel::FollowTank);
+    // What must still win, and no tie with its map-partitioned neighbours.
+    EXPECT_LT(DcRel::ThaddiusJump, DcRel::PartyChain);
+    EXPECT_LT(DcRel::ThaddiusJump, DcRel::BreakStuckCombat);
+    EXPECT_NE(DcRel::ThaddiusJump, DcRel::HakkarSuppressorCombat);
+    EXPECT_NE(DcRel::ThaddiusJump, DcRel::HakkarFlameCombat);
+    EXPECT_NE(DcRel::ThaddiusJump, DcRel::KzChess);
+    EXPECT_NE(DcRel::ThaddiusJump, DcRel::OcRider);
+}
+
 TEST(DungeonClearRelevanceTest, HealRepositionAboveLeaderDriversIsRolePartitioned)
 {
     // In BOTH engines heal-reposition (41, healer-only) sits above the leader-only

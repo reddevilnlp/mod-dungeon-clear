@@ -65,6 +65,16 @@ namespace DcRel
     // See DungeonClearPartyChainTrigger.
     inline constexpr float PartyChain      = 64.75f;
 
+    // Naxxramas Thaddius, every member, both engines: walk up to an add
+    // platform's jump point and jump onto Thaddius's platform once both adds
+    // are down (DcThaddiusJump). It must outrank playerbots' Thaddius actions
+    // (61), whose pathed moves are the floor route that ends under the
+    // platform, and every DC follower and camp rung. It stays under the
+    // party-wide chain and the phantom-combat hatch, and stock "avoid aoe" (90)
+    // still wins. The Hakkar combat rungs it sits between (64 / 63) are map
+    // 109 only. See DungeonClearThaddiusJumpTrigger.
+    inline constexpr float ThaddiusJump    = 63.5f;
+
     // ===== non-combat leader driving ladder =====
     // BLACKWING LAIR ONLY, every member but the leader: hold the pack inside one
     // leash around the leader's route cursor while it crosses the Suppression

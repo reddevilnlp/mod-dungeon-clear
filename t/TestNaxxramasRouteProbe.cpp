@@ -28,6 +28,7 @@
 #include "MapDefines.h"
 
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcThaddiusJumpDecision.h"
 
 #include <cmath>
 #include <cstdio>
@@ -172,4 +173,46 @@ TEST(DcNaxxramasRouteProbe, TheDropLandsOnGluthsFloor)
     std::printf("  [route] lip -> landing reachable=%d complete=%d len2d=%.1f\n", fromLip.reachable,
                 fromLip.corridorComplete, fromLip.routeLength2d);
     EXPECT_TRUE(!fromLip.corridorComplete || fromLip.routeLength2d > 150.0f);
+}
+
+// Thaddius (DcThaddiusJump): the jump points and the landings stand on the mesh;
+// no walk leads from an add platform onto Thaddius's platform (the "lower
+// route" ends under it, on the floor, so the jump is the only way across); and
+// the floor walks back up to both jump points, so a bot that fell can retry.
+TEST(DcNaxxramasRouteProbe, ThaddiusPlatformIsReachedOnlyByTheJump)
+{
+    Mesh const m = Load();
+    if (m.skip)
+        GTEST_SKIP() << m.skip;
+    using namespace DcThaddiusJump;
+    G3D::Vector3 const centre(CENTER_X, CENTER_Y, 303.2f);
+    G3D::Vector3 const camp(3433.0f, -3005.0f, 295.6f);
+
+    std::printf("=== Naxxramas (533) Thaddius jump ===\n");
+    for (Side const& s : SIDES)
+    {
+        G3D::Vector3 jump, land;
+        ASSERT_TRUE(DcNavHarness::NearestPoint(m.mesh.get(), s.jumpX, s.jumpY, s.jumpZ, 1.0f, 2.0f, jump,
+                                               NAV_GROUND));
+        ASSERT_TRUE(DcNavHarness::NearestPoint(m.mesh.get(), s.landX, s.landY, s.landZ, 1.0f, 2.0f, land,
+                                               NAV_GROUND));
+        EXPECT_NEAR(jump.z, s.jumpZ, 0.5f);
+        EXPECT_NEAR(land.z, s.landZ, 0.5f);
+        EXPECT_FALSE(OnPlatform(jump.x, jump.y, jump.z));
+        EXPECT_TRUE(OnPlatform(land.x, land.y, land.z));
+
+        DcNavHarness::RouteResult const walk =
+            DcNavHarness::Route(m.mesh.get(), kMap, jump.x, jump.y, jump.z, centre.x, centre.y, centre.z);
+        G3D::Vector3 const end = walk.points.empty() ? jump : walk.points.back();
+        std::printf("  [walk] jump (%.1f,%.1f) -> centre: complete=%d len2d=%.1f ends (%.1f,%.1f,%.1f)\n",
+                    s.jumpX, s.jumpY, walk.corridorComplete, walk.routeLength2d, end.x, end.y, end.z);
+        EXPECT_FALSE(walk.corridorComplete && OnPlatform(end.x, end.y, end.z))
+            << "a walk reaches the platform: the jump is not the only way";
+
+        DcNavHarness::RouteResult const back =
+            DcNavHarness::Route(m.mesh.get(), kMap, camp.x, camp.y, camp.z, jump.x, jump.y, jump.z);
+        std::printf("  [walk] camp -> jump (%.1f,%.1f): complete=%d len2d=%.1f\n", s.jumpX, s.jumpY,
+                    back.corridorComplete, back.routeLength2d);
+        EXPECT_TRUE(back.reachable && back.corridorComplete) << "a fallen bot cannot walk back up";
+    }
 }

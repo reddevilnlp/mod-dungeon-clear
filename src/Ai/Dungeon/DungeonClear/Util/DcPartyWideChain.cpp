@@ -443,15 +443,21 @@ bool DcPartyWideChain::DriveFollower(Player* bot, PlayerbotAI* botAI, AiObjectCo
             DcMovement::StopBot(bot, DcMovement::Stop::Hold);
             return true;
         }
+        // Where to start: step 0, or for a chain that resumes along its walk
+        // the leg this bot already stands on (DcChainResume).
+        uint32 const opened = ls && ls->eventId == ev.id ? ls->gathersPassed : 0;
+        DcChainResume::Start const from = DcChainResume::StartStep(
+            ev, G3D::Vector3(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()), opened);
         st.startedMs = now;
         st.leaderStartedMs = ls ? ls->startedMs : 0;
-        st.stepIndex = 0;
+        st.stepIndex = from.stepIndex;
+        st.gathersPassed = from.gathersPassed;
         st.BeginStep(now);
         LOG_INFO("playerbots.dungeonclear",
                  "[DC:{}] chain '{}': released (follower {} of {}) — running the chain from "
-                 "({:.1f},{:.1f},{:.1f})",
+                 "({:.1f},{:.1f},{:.1f}) at step {} of {}",
                  bot->GetName(), ev.name, idx + 1, bots.size(), bot->GetPositionX(),
-                 bot->GetPositionY(), bot->GetPositionZ());
+                 bot->GetPositionY(), bot->GetPositionZ(), st.stepIndex, ev.steps.size());
     }
 
     // Skip the leader-only steps.

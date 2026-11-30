@@ -479,6 +479,14 @@ struct DcRunState
     // LEASH, the walk runs until CLOSE_TO, not until the bot crosses LEASH again.
     uint32 lyceumCloseUpMs = 0;
 
+    // --- Naxxramas: the jump onto Thaddius's platform (map 533) ----------------
+    //
+    // When this bot last jumped for the platform (DungeonClearThaddiusJump; 0 =
+    // never), and how many jumps it has taken this fight. The stamp is what
+    // lets a jump land before the rule looks again; the count is telemetry.
+    uint32 thaddiusJumpMs = 0;
+    uint32 thaddiusJumps = 0;
+
     // --- The Culling of Stratholme: the ten waves (map 595) ------------------
     //
     // ONE CLOCK AND ONE STATE ID, which is all this phase needs — and the reason

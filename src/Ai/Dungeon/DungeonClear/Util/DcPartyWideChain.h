@@ -169,6 +169,84 @@ namespace DcChainGather
     }
 }
 
+// PURE resume rule (DungeonEvent::chainResumeAlongWalk): the step a follower
+// starts from when it is released. Without the flag, and for a chain that does
+// not open on an on-mesh walk, that is step 0. With it, the candidates are the
+// leading MoveTo steps (no side points), up to the first off-mesh step and up
+// to the first gather the leader has not opened. The follower starts on the
+// end of the walk leg it stands nearest to, so it only ever walks forward. A
+// leg is the segment from one candidate point to the next. A bot standing
+// before the first point (its nearest spot on the first leg is the point
+// itself) starts at step 0. Height counts Z_WEIGHT times as much as ground
+// distance: the Toxic Tunnel walkway runs over Grobbulus's floor, and a bot on
+// the floor below a leg is not on it.
+namespace DcChainResume
+{
+    constexpr float Z_WEIGHT = 3.0f;
+
+    struct Start
+    {
+        uint32 stepIndex{0};
+        uint32 gathersPassed{0};  // the gathers in front of steps before stepIndex
+    };
+
+    // Squared weighted distance from `p` to the segment a-b; `t` is where on it
+    // (0 at a, 1 at b) the nearest spot lies.
+    inline float LegDistSq(G3D::Vector3 const& a, G3D::Vector3 const& b, G3D::Vector3 const& p, float& t)
+    {
+        G3D::Vector3 const wa(a.x, a.y, a.z * Z_WEIGHT);
+        G3D::Vector3 const wb(b.x, b.y, b.z * Z_WEIGHT);
+        G3D::Vector3 const wp(p.x, p.y, p.z * Z_WEIGHT);
+        G3D::Vector3 const ab = wb - wa;
+        float const len2 = ab.dot(ab);
+        t = len2 > 0.0f ? std::clamp((wp - wa).dot(ab) / len2, 0.0f, 1.0f) : 0.0f;
+        G3D::Vector3 const d = wp - (wa + ab * t);
+        return d.dot(d);
+    }
+
+    // `gathersOpened`: how many of ev.chainGatherSteps the leader has opened.
+    inline Start StartStep(DungeonEvent const& ev, G3D::Vector3 const& pos, uint32 gathersOpened)
+    {
+        Start out;
+        if (!ev.chainResumeAlongWalk)
+            return out;
+
+        // The last candidate step.
+        size_t last = 0;
+        for (size_t i = 0; i < ev.steps.size(); ++i)
+        {
+            EventStep const& s = ev.steps[i];
+            if (s.kind != EventStepKind::MoveTo || !s.sidePoints.empty())
+                break;
+            int32 const g = DcChainGather::GatherAt(ev, static_cast<uint32>(i));
+            if (i > 0 && g != DcChainGather::NONE && static_cast<uint32>(g) >= gathersOpened)
+                break;
+            last = i;
+        }
+        if (last == 0 || ev.steps.empty() || ev.steps[0].kind != EventStepKind::MoveTo)
+            return out;
+
+        float best = -1.0f;
+        for (size_t i = 1; i <= last; ++i)
+        {
+            EventStep const& a = ev.steps[i - 1];
+            EventStep const& b = ev.steps[i];
+            float t = 0.0f;
+            float const d = LegDistSq(G3D::Vector3(a.x, a.y, a.z), G3D::Vector3(b.x, b.y, b.z), pos, t);
+            if (best < 0.0f || d < best)
+            {
+                best = d;
+                // Before the leg's start: that point is the next one to reach.
+                out.stepIndex = static_cast<uint32>(t > 0.0f ? i : i - 1);
+            }
+        }
+        for (uint32 gs : ev.chainGatherSteps)
+            if (gs < out.stepIndex)
+                ++out.gathersPassed;
+        return out;
+    }
+}
+
 // PURE side rule for a chain split into sides (EventStep::sidePoints). Members
 // arrive in group order. Side k's tank is the k-th tank by rank (the main tank,
 // then the assist tanks in index order, then any other tank in group order).

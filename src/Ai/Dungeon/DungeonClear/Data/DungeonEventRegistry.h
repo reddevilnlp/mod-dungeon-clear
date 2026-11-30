@@ -799,6 +799,18 @@ struct DungeonEvent
     // off-mesh step. Set by EventBuilder::ReleaseTogether().
     bool chainReleaseTogether{false};
 
+    // PartyWide events only: a follower released into the chain starts on the
+    // leg of the on-mesh walk it stands nearest to, not on step 0. A long walk
+    // releases its late bots (a corpse raised behind the raid, a bot pulled to
+    // the leader by stranded recovery or the straggler net) wherever they
+    // happen to be. From step 0, a bot already at the Toxic Tunnel entrance
+    // walks all the way back to Grobbulus's floor and up the ramp again. Only the
+    // leading MoveTo steps are candidates, up to the first off-mesh step and
+    // the first gather the leader has not opened yet, so nobody skips a hop or
+    // a wait. Read through DcChainResume::StartStep. Set by
+    // EventBuilder::ResumeAlongWalk().
+    bool chainResumeAlongWalk{false};
+
     // PartyWide events only: the steps every bot of the chain WAITS in front of
     // until all of them stand there, the leader included, so what follows is
     // taken together. Without it the leader and the first followers land while
@@ -929,6 +941,9 @@ public:
     EventBuilder& StragglerWindow(uint32 ms);
     // Release every follower with the leader (see DungeonEvent::chainReleaseTogether).
     EventBuilder& ReleaseTogether();
+    // A follower released late starts on the walk leg it stands nearest to (see
+    // DungeonEvent::chainResumeAlongWalk).
+    EventBuilder& ResumeAlongWalk();
     // Every bot of a PartyWide chain waits for the others before the NEXT step
     // added (see DungeonEvent::chainGatherSteps).
     EventBuilder& Gather();

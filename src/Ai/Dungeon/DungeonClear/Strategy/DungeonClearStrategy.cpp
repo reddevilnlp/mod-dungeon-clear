@@ -396,6 +396,15 @@ void DungeonClearStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         "dungeon clear party chain",
         { NextAction("dungeon clear party chain", DcRel::PartyChain) }));
 
+    // Naxxramas Thaddius only: once both adds are down, every member off his
+    // platform walks up to an add platform's jump point and jumps across, and
+    // again if it misses. BOTH engines: a bot that fell is often out of combat
+    // on the floor. Inert everywhere else: the trigger's first test is the map
+    // id. See DungeonClearThaddiusJumpTrigger.
+    triggers.push_back(new TriggerNode(
+        "dungeon clear thaddius jump",
+        { NextAction("dungeon clear thaddius jump", DcRel::ThaddiusJump) }));
+
     // Let go of a creature the run is barred from damaging right now
     // (DcTargetExclusionRegistry). Registered in BOTH engines for the same reason
     // the camp is: the barred window spans combat and the gaps in it, and a bot
@@ -676,6 +685,15 @@ void DungeonClearCombatStrategy::InitTriggers(std::vector<TriggerNode*>& trigger
     triggers.push_back(new TriggerNode(
         "dungeon clear party chain",
         { NextAction("dungeon clear party chain", DcRel::PartyChain) }));
+
+    // Naxxramas Thaddius only: once both adds are down, every member off his
+    // platform walks up to an add platform's jump point and jumps across, and
+    // again if it misses. BOTH engines: a bot that fell is often out of combat
+    // on the floor. Inert everywhere else: the trigger's first test is the map
+    // id. See DungeonClearThaddiusJumpTrigger.
+    triggers.push_back(new TriggerNode(
+        "dungeon clear thaddius jump",
+        { NextAction("dungeon clear thaddius jump", DcRel::ThaddiusJump) }));
 
     // Let go of a creature the run is barred from damaging right now
     // (DcTargetExclusionRegistry). Registered in BOTH engines for the same reason

@@ -1053,6 +1053,20 @@ public:
     bool Execute(Event event) override;
 };
 
+// NAXXRAMAS THADDIUS ONLY, every member, both engines: once both adds are down,
+// a member not on Thaddius's platform walks up to the nearer add platform's
+// jump point and jumps across, and does it again if it misses. Driven by
+// DungeonClearThaddiusJumpTrigger; the decision is DcThaddiusJump::Decide.
+class DungeonClearThaddiusJumpAction : public DcMovementAction
+{
+public:
+    DungeonClearThaddiusJumpAction(PlayerbotAI* botAI)
+        : DcMovementAction(botAI, "dungeon clear thaddius jump")
+    {
+    }
+    bool Execute(Event event) override;
+};
+
 // The Iron Hall's follow-tank clamp: true while `bot` should hold the stop the hop
 // put it on (or is still walking to it) rather than follow `tank`. Inert off map
 // 230. Implemented with the rung, in DcIronHallSafeSpotAction.cpp.

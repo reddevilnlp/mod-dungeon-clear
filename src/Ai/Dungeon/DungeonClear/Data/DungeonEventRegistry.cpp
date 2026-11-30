@@ -269,6 +269,12 @@ EventBuilder& EventBuilder::ReleaseTogether()
     return *this;
 }
 
+EventBuilder& EventBuilder::ResumeAlongWalk()
+{
+    _ev.chainResumeAlongWalk = true;
+    return *this;
+}
+
 EventBuilder& EventBuilder::StragglerWindow(uint32 ms)
 {
     _ev.chainStragglerMs = ms;

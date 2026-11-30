@@ -675,6 +675,20 @@ public:
     bool IsActive() override;
 };
 
+// NAXXRAMAS THADDIUS ONLY, both engines: active for a member of a running clear
+// in Thaddius's room, off his platform, once both adds are down while the
+// encounter is in progress (DcThaddiusJump::Decide), and while its jump settles.
+// Free on every other map: the first test is the map id.
+class DungeonClearThaddiusJumpTrigger : public Trigger
+{
+public:
+    DungeonClearThaddiusJumpTrigger(PlayerbotAI* botAI)
+        : Trigger(botAI, "dungeon clear thaddius jump", 1)
+    {
+    }
+    bool IsActive() override;
+};
+
 // BLACKROCK DEPTHS' LYCEUM ONLY, combat engine: active for any member of a
 // running clear but the tank, fighting inside the room, that stands more than
 // DcLyceumCloseUp::LEASH from the tank — and for as long as its walk back is in

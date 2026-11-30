@@ -23,6 +23,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyWideChain.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRawPathDrive.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcThaddiusJumpDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearGeometry.h"
 
 namespace
@@ -828,4 +829,196 @@ TEST(DcNaxxramasTest, HorsemenMusterEngagesMograineThenHoldsUntilDone)
               BossStateGateVerdict::Restart);
     EXPECT_EQ(DecideBossStateGate(3, hold.bossStateClearMask, hold.restartOnBossStateMask),
               BossStateGateVerdict::Clear);
+}
+
+// --- the Toxic Tunnel: a late follower never walks back -----------------------
+//
+// Live, some bots walked back before the entrance gather. A follower released
+// late started on step 0, Grobbulus's floor, wherever it stood. It now starts
+// on the walk leg it stands nearest to.
+TEST(DcNaxxramasTest, ToxicTunnelResumesALateFollowerAlongTheWalk)
+{
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kToxicTunnelEvent);
+    ASSERT_NE(ev, nullptr);
+    ASSERT_TRUE(ev->chainResumeAlongWalk);
+    ASSERT_EQ(ev->chainGatherSteps.size(), 2u);
+    uint32 const entranceGather = ev->chainGatherSteps[0];
+    uint32 const entranceStep = entranceGather - 1;  // the MoveTo that ends at the entrance
+
+    // On the objective anchor: the whole walk.
+    EXPECT_LE(DcChainResume::StartStep(*ev, End(ev->steps[0]), 0).stepIndex, 1u);
+
+    // Standing on the entrance: straight there, then the wait. Nothing behind it.
+    DcChainResume::Start const atEntrance = DcChainResume::StartStep(*ev, End(ev->steps[entranceStep]), 0);
+    EXPECT_EQ(atEntrance.stepIndex, entranceStep);
+    EXPECT_EQ(atEntrance.gathersPassed, 0u);
+
+    // Halfway along every leg up to the entrance: that leg's end, never an
+    // earlier step.
+    for (uint32 i = 1; i <= entranceStep; ++i)
+    {
+        G3D::Vector3 const mid = (End(ev->steps[i - 1]) + End(ev->steps[i])) * 0.5f;
+        EXPECT_EQ(DcChainResume::StartStep(*ev, mid, 0).stepIndex, i) << "leg " << i;
+    }
+
+    // Past the entrance while the leader still holds the gather: it waits there
+    // like everyone else, it does not walk into the pipe alone.
+    G3D::Vector3 const inPipe = (End(ev->steps[entranceGather]) + End(ev->steps[entranceGather + 1])) * 0.5f;
+    EXPECT_EQ(DcChainResume::StartStep(*ev, inPipe, 0).stepIndex, entranceStep);
+
+    // Once the leader has opened it, a bot in the pipe goes on from there and
+    // counts the gather as passed.
+    DcChainResume::Start const opened = DcChainResume::StartStep(*ev, inPipe, 1);
+    EXPECT_EQ(opened.stepIndex, entranceGather + 1);
+    EXPECT_EQ(opened.gathersPassed, 1u);
+
+    // Never past the walk: the glide and the drop are always taken from the lip.
+    G3D::Vector3 const landing = End(ev->steps.back());
+    EXPECT_LT(DcChainResume::StartStep(*ev, landing, 2).stepIndex, ev->steps.size() - 2);
+}
+
+TEST(DcPartyWideChainTest, ResumeIsOffUnlessAsked)
+{
+    DungeonEvent const plain = EventBuilder(kMap, 99, "t").MoveTo(0, 0, 0).MoveTo(10, 0, 0).MoveTo(20, 0, 0).Build();
+    EXPECT_FALSE(plain.chainResumeAlongWalk);
+    EXPECT_EQ(DcChainResume::StartStep(plain, G3D::Vector3(19, 0, 0), 0).stepIndex, 0u);
+
+    DungeonEvent const walk =
+        EventBuilder(kMap, 99, "t").ResumeAlongWalk().MoveTo(0, 0, 0).MoveTo(10, 0, 0).MoveTo(20, 0, 0).Build();
+    EXPECT_EQ(DcChainResume::StartStep(walk, G3D::Vector3(-5, 0, 0), 0).stepIndex, 0u) << "before the start";
+    EXPECT_EQ(DcChainResume::StartStep(walk, G3D::Vector3(4, 1, 0), 0).stepIndex, 1u);
+    EXPECT_EQ(DcChainResume::StartStep(walk, G3D::Vector3(15, -1, 0), 0).stepIndex, 2u);
+    EXPECT_EQ(DcChainResume::StartStep(walk, G3D::Vector3(30, 0, 0), 0).stepIndex, 2u) << "past the end";
+
+    // Height outweighs ground distance: a bot on the floor under the last leg
+    // belongs to the floor-level leg.
+    DungeonEvent const ramp = EventBuilder(kMap, 99, "t")
+                                  .ResumeAlongWalk()
+                                  .MoveTo(0, 0, 0)
+                                  .MoveTo(0, 20, 0)
+                                  .MoveTo(30, 20, 10)
+                                  .MoveTo(30, 0, 10)
+                                  .Build();
+    EXPECT_EQ(DcChainResume::StartStep(ramp, G3D::Vector3(5, 2, 0), 0).stepIndex, 1u);
+    EXPECT_EQ(DcChainResume::StartStep(ramp, G3D::Vector3(26, 2, 10), 0).stepIndex, 3u);
+
+    // An off-mesh step ends the candidates.
+    DungeonEvent const hop = EventBuilder(kMap, 99, "t")
+                                 .ResumeAlongWalk()
+                                 .MoveTo(0, 0, 0)
+                                 .MoveTo(10, 0, 0)
+                                 .Jump(20, 0, 0)
+                                 .MoveTo(30, 0, 0)
+                                 .Build();
+    EXPECT_EQ(DcChainResume::StartStep(hop, G3D::Vector3(30, 0, 0), 0).stepIndex, 1u);
+}
+
+// --- Thaddius: everyone jumps onto the platform ------------------------------
+//
+// Live: some bots came the lower way instead of jumping. The navmesh has no
+// walkable link from the floor onto Thaddius's platform: the floor route from an
+// add platform ends under it (t/TestNaxxramasRouteProbe.cpp).
+namespace
+{
+    DcThaddiusJump::Inputs Fight(float x, float y, float z)
+    {
+        DcThaddiusJump::Inputs in;
+        in.x = x;
+        in.y = y;
+        in.z = z;
+        in.encounterInProgress = true;
+        in.addsDown = true;
+        return in;
+    }
+}
+
+TEST(DcNaxxramasTest, ThaddiusPlatformIsToldApartByHeight)
+{
+    using namespace DcThaddiusJump;
+    for (Side const& s : SIDES)
+    {
+        EXPECT_TRUE(OnPlatform(s.landX, s.landY, s.landZ)) << "the landing";
+        EXPECT_FALSE(OnPlatform(s.jumpX, s.jumpY, s.jumpZ)) << "the jump point is on the add platform";
+        EXPECT_TRUE(InRoom(s.jumpX, s.jumpY, s.jumpZ));
+        // The jump: across the gap and down onto the platform.
+        EXPECT_LT(Dist2d(s.jumpX, s.jumpY, s.landX, s.landY), 13.0f);
+        EXPECT_NEAR(s.jumpZ - s.landZ, 8.8f, 0.5f);
+    }
+    EXPECT_TRUE(OnPlatform(CENTER_X, CENTER_Y, 303.2f)) << "Thaddius's spot";
+    EXPECT_TRUE(OnPlatform(3539.02f, -2936.82f, 302.9f)) << "the wing portal behind him";
+    // Where the floor route ends: right under the centre, 10yd down.
+    EXPECT_FALSE(OnPlatform(3518.0f, -2928.2f, 292.8f));
+    // The camp past the door and the gap under the Stalagg jump.
+    EXPECT_FALSE(OnPlatform(3433.0f, -3005.0f, 295.6f));
+    EXPECT_TRUE(InRoom(3433.0f, -3005.0f, 295.6f));
+    EXPECT_FALSE(OnPlatform(3474.0f, -2933.0f, 296.3f));
+    // The raid's wait spots on the ramps (the opening chain).
+    EXPECT_FALSE(OnPlatform(3428.34f, -2958.77f, 309.8f));
+    EXPECT_FALSE(OnPlatform(3480.74f, -3011.43f, 309.7f));
+    // Gluth's room is not the Thaddius room.
+    EXPECT_FALSE(InRoom(3283.09f, -3156.96f, 297.8f));
+}
+
+TEST(DcNaxxramasTest, ThaddiusJumpWaitsForBothAddsAndTheFight)
+{
+    using namespace DcThaddiusJump;
+    Inputs in = Fight(SIDES[0].jumpX, SIDES[0].jumpY, SIDES[0].jumpZ);
+    in.addsDown = false;
+    EXPECT_EQ(Decide(in).act, Act::None) << "the adds still stand";
+    in.addsDown = true;
+    in.encounterInProgress = false;
+    EXPECT_EQ(Decide(in).act, Act::None) << "no fight";
+    in.encounterInProgress = true;
+    EXPECT_EQ(Decide(in).act, Act::Jump);
+    // On the platform, nothing to do.
+    EXPECT_EQ(Decide(Fight(CENTER_X, CENTER_Y, 303.2f)).act, Act::None);
+}
+
+TEST(DcNaxxramasTest, ThaddiusJumpGoesFromTheNearerAddPlatform)
+{
+    using namespace DcThaddiusJump;
+    for (uint8 k = 0; k < 2; ++k)
+    {
+        Side const& s = SIDES[k];
+        Verdict const jump = Decide(Fight(s.jumpX + 0.5f, s.jumpY, s.jumpZ));
+        EXPECT_EQ(jump.act, Act::Jump);
+        EXPECT_EQ(jump.side, k);
+        EXPECT_NEAR(jump.x, s.landX, 0.01f);
+        EXPECT_NEAR(jump.y, s.landY, 0.01f);
+        EXPECT_NEAR(jump.z, s.landZ, 0.01f);
+    }
+    // Still on the Stalagg platform, short of its edge: walk on.
+    Verdict const up = Decide(Fight(3441.0f, -2942.0f, 312.3f));
+    EXPECT_EQ(up.act, Act::WalkUp);
+    EXPECT_EQ(up.side, 0);
+    EXPECT_NEAR(up.x, SIDES[0].jumpX, 0.01f);
+    // Under the jump point but on the floor: not "there", walk back up.
+    EXPECT_EQ(Decide(Fight(SIDES[0].jumpX, SIDES[0].jumpY, 296.0f)).act, Act::WalkUp);
+}
+
+TEST(DcNaxxramasTest, ThaddiusJumpSendsAFallenBotBackUpNotAlongTheFloor)
+{
+    using namespace DcThaddiusJump;
+    // In the air: the arc owns the bot, over the gap and already over the
+    // platform's edge alike.
+    Inputs air = Fight(3467.0f, -2914.0f, 313.0f);
+    air.sinceJumpMs = 900;
+    EXPECT_EQ(Decide(air).act, Act::Settle);
+    air.z = 306.0f;
+    ASSERT_TRUE(OnPlatform(air.x, air.y, air.z));
+    EXPECT_EQ(Decide(air).act, Act::Settle);
+    // Landed and settled: nothing more to do.
+    air.sinceJumpMs = JUMP_SETTLE_MS;
+    EXPECT_EQ(Decide(air).act, Act::None);
+    // Down in the gap after the settle: back to the jump point it fell from.
+    Inputs fell = Fight(3474.0f, -2933.0f, 296.3f);
+    fell.sinceJumpMs = JUMP_SETTLE_MS;
+    Verdict const v = Decide(fell);
+    EXPECT_EQ(v.act, Act::WalkUp);
+    EXPECT_EQ(v.side, 0);
+    EXPECT_NEAR(v.z, SIDES[0].jumpZ, 0.01f) << "the add platform's top, never the centre";
+    // The end of the floor route, under the centre: back up, too.
+    Verdict const under = Decide(Fight(3518.0f, -2928.2f, 292.8f));
+    EXPECT_EQ(under.act, Act::WalkUp);
+    EXPECT_GT(under.z, 310.0f);
 }

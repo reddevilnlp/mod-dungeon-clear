@@ -113,6 +113,13 @@
 // actions, relevance 61) took the rest in the pipe. The second wait is only that
 // spread, a few seconds in the gas, and then the raid drops in one tick.
 //
+// A follower released late (raised behind the raid, lifted to the leader by
+// stranded recovery) starts on the walk leg it stands nearest to
+// (ResumeAlongWalk), never past a gather the leader still holds. From step 0
+// such a bot walks back down to Grobbulus's floor and up the ramp again, the
+// likeliest reading of the bots seen walking back before the entrance gather
+// (2026-11-30, no log of it survived).
+//
 // The legs are the archived 40/40 Gluth transit (retired working tree
 // 2026-11-10, DcNaxx40GluthTransit), whose bots walked them under a dry-path
 // filter; t/TestNaxxramasRouteProbe checks them against the 533 navmesh.
@@ -404,6 +411,7 @@ void RegisterNaxxramasEvents(std::vector<DungeonEvent>& out)
         .PartyWide()
         .HeroicOnly()
         .ReleaseTogether()
+        .ResumeAlongWalk()
         .StragglerWindow(90000)
         .MoveTo(kTunnelStartX, kTunnelStartY, kTunnelStartZ, /*radius*/ 3.0f);
     for (size_t i = 0; i < std::size(kTunnelWalk); ++i)
