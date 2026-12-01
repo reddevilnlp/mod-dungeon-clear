@@ -105,10 +105,10 @@ TEST(DcNaxxramasTest, FourHorsemenOn25Man)
 TEST(DcNaxxramasTest, FourHorsemenOnIndividualProgression40Man)
 {
     // Individual Progression runs its 40-man Naxxramas at raid difficulty 2.
-    // Rows 16 to 21 are the Toxic Tunnel, Thaddius opening, Gothik pull, Horsemen muster,
-    // Kel'Thuzad muster and maggot tunnel objectives.
+    // Rows 16 to 22 are the Toxic Tunnel, Thaddius opening, Gothik pull, Horsemen muster,
+    // Kel'Thuzad muster, maggot tunnel and Razuvious opener objectives.
     ExpectHorsemen(DcDiffKey::Raid(RAID_DIFFICULTY_10MAN_HEROIC), kMograine, kRivendare,
-                   2519.95f, -2947.47f, 245.64f, 21, kHorsemenMusterAnchor);
+                   2519.95f, -2947.47f, 245.64f, 22, kHorsemenMusterAnchor);
 }
 
 namespace
@@ -739,6 +739,52 @@ TEST(DcNaxxramasTest, GothikPullMustersThenShootsFromTheLivingSide)
     EXPECT_GT(tag.timeoutMs, 0u);
 }
 
+// The muster has the full budget (like the Horsemen's), and the shot waits for
+// the whole raid inside the room: the living side, within the gate lines, on
+// the floor rather than the balcony. The anchor itself lies inside that box.
+TEST(DcNaxxramasTest, GothikPullWaitsForTheWholeRaidInsideTheRoom)
+{
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kGothikPullEvent);
+    ASSERT_NE(ev, nullptr);
+    ASSERT_EQ(ev->steps.size(), 2u);
+    EXPECT_EQ(ev->steps[0].timeoutMs, 1260000u);
+
+    EventStep const& tag = ev->steps[1];
+    EXPECT_EQ(tag.partyBoxMin.x, kSouthX);
+    EXPECT_EQ(tag.partyBoxMax.x, kNorthX);
+    EXPECT_EQ(tag.partyBoxMax.y, kGateY);
+    EXPECT_LT(tag.partyBoxMin.y, tag.partyBoxMax.y);
+    EXPECT_LT(tag.partyBoxMax.z, kGothikBalcony.z) << "the balcony is not part of the room";
+
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const pull = IndexOf(out, kGothikPullAnchor);
+    ASSERT_LT(pull, out.size());
+    DungeonBossInfo const& row = out[pull];
+    EXPECT_GT(row.x - row.arriveRadius, tag.partyBoxMin.x);
+    EXPECT_LT(row.x + row.arriveRadius, tag.partyBoxMax.x);
+    EXPECT_GT(row.y - row.arriveRadius, tag.partyBoxMin.y);
+    EXPECT_LT(row.y + row.arriveRadius, tag.partyBoxMax.y);
+    EXPECT_GT(row.z, tag.partyBoxMin.z);
+    EXPECT_LT(row.z, tag.partyBoxMax.z);
+}
+
+// The builder sets the box on a RangedPull only, and leaves other steps alone.
+TEST(DcNaxxramasTest, WhenPartyInsideSetsOnlyARangedPull)
+{
+    G3D::Vector3 const lo{1.0f, 2.0f, 3.0f}, hi{4.0f, 5.0f, 6.0f};
+    DungeonEvent const ev = EventBuilder(kMap, 9001, "box")
+                                .Anchored(0)
+                                .Wait(1000)
+                                .WhenPartyInside(lo, hi)
+                                .RangedPull(kGothik40, 40.0f)
+                                .WhenPartyInside(lo, hi)
+                                .Build();
+    ASSERT_EQ(ev.steps.size(), 2u);
+    EXPECT_EQ(ev.steps[0].partyBoxMin, ev.steps[0].partyBoxMax) << "a Wait has no box";
+    EXPECT_EQ(ev.steps[1].partyBoxMin, lo);
+    EXPECT_EQ(ev.steps[1].partyBoxMax, hi);
+}
+
 // The builder: the entry and the search radius on the step, and it is not a
 // movement step, so no chain would ever drive it.
 TEST(DcNaxxramasTest, RangedPullStepCarriesItsTarget)
@@ -1228,11 +1274,11 @@ TEST(DcNaxxramasTest, MaggotTunnelGathersAtTheDoorAndWalksTheRaidToTheCamp)
     EXPECT_TRUE(ev->persistent) << "a started objective stands the pull system down";
     EXPECT_TRUE(ev->partyWide);
     EXPECT_TRUE(ev->chainReleaseTogether);
-    EXPECT_TRUE(ev->chainResumeAlongWalk);
     EXPECT_EQ(DcPartyWideChain::StragglerMs(*ev), 60000u);
-    ASSERT_EQ(ev->steps.size(), 5u);
-    for (EventStep const& s : ev->steps)
-        EXPECT_EQ(s.kind, EventStepKind::MoveTo);
+    ASSERT_EQ(ev->steps.size(), 2u);
+    EXPECT_EQ(ev->steps[0].kind, EventStepKind::MoveTo);
+    EXPECT_EQ(ev->steps[1].kind, EventStepKind::RawPath) << "the centreline is driven verbatim";
+    ASSERT_GE(ev->steps[1].path.size(), 4u);
 
     auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
     size_t const tunnel = IndexOf(out, kMaggotTunnelAnchor);
@@ -1248,10 +1294,88 @@ TEST(DcNaxxramasTest, MaggotTunnelGathersAtTheDoorAndWalksTheRaidToTheCamp)
     ASSERT_EQ(ev->chainGatherSteps.size(), 1u);
     EXPECT_EQ(ev->chainGatherSteps[0], 1u);
 
-    // Short legs, so each keeps to the centreline through the turns.
-    for (size_t i = 1; i < ev->steps.size(); ++i)
-        EXPECT_LT((End(ev->steps[i]) - End(ev->steps[i - 1])).length(), 65.0f) << "leg " << i;
+    // The polyline starts on the gather and goes on in short pieces.
+    std::vector<G3D::Vector3> const& walk = ev->steps[1].path;
+    EXPECT_LT((walk.front() - End(first)).length(), 0.01f);
+    for (size_t i = 1; i < walk.size(); ++i)
+        EXPECT_LE((walk[i] - walk[i - 1]).length(), 12.01f) << "piece " << i;
 
     // The walk ends on the archived camp.
     EXPECT_LT((End(ev->steps.back()) - kArchivedCamp).length(), 0.01f);
+}
+
+// --- Razuvious 40: open with a Mind Controlled Understudy -------------------
+
+namespace
+{
+    constexpr uint32 kRazuviousOpenerEvent = 17;
+    constexpr uint32 kRazuviousOpenerAnchor = BossRosterRegistry::ObjectiveEntry(6);
+    constexpr uint32 kBossRazuviousSlot = 10;  // BOSS_RAZUVIOUS
+    constexpr uint32 kRazuvious40 = 351036;
+    constexpr uint32 kRazuviousOpenerHook = 67;
+    // The archived opener's camp (DC 6928c30).
+    G3D::Vector3 const kArchivedRazuviousCamp{2801.0f, -3104.0f, 268.012f};
+}
+
+TEST(DcNaxxramasTest, RazuviousOpenerRunsRightBeforeRazuviousOn40Man)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const opener = IndexOf(out, kRazuviousOpenerAnchor);
+    ASSERT_LT(opener, out.size());
+    DungeonBossInfo const& row = out[opener];
+    EXPECT_EQ(row.kind, DungeonAnchorKind::Objective);
+    EXPECT_EQ(row.eventId, kRazuviousOpenerEvent);
+    EXPECT_EQ(row.encounterIndex, 6u) << "Razuvious's bit is the order key";
+    EXPECT_EQ(opener + 1, IndexOf(out, kRazuvious)) << "Razuvious right after the opener";
+    EXPECT_LT((G3D::Vector3(row.x, row.y, row.z) - kArchivedRazuviousCamp).length(), 0.01f);
+
+    for (Difficulty d : {RAID_DIFFICULTY_10MAN_NORMAL, RAID_DIFFICULTY_25MAN_NORMAL})
+    {
+        auto const other = BossRosterRegistry::Apply(kMap, DcDiffKey::Raid(d), DerivedBase());
+        EXPECT_EQ(IndexOf(other, kRazuviousOpenerAnchor), other.size()) << "difficulty " << d;
+    }
+}
+
+TEST(DcNaxxramasTest, RazuviousOpenerIsDoneWhileTheFightIsOnAndDueAfterAWipe)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const opener = IndexOf(out, kRazuviousOpenerAnchor);
+    ASSERT_LT(opener, out.size());
+    DungeonBossInfo const& row = out[opener];
+    EXPECT_TRUE(row.opensEncounter);
+    EXPECT_EQ(row.doneBossStateIndex, static_cast<int32>(kBossRazuviousSlot));
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*IN_PROGRESS*/ 1, 0), DcAnchorDoneVia::BossState);
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*DONE*/ 3, 0), DcAnchorDoneVia::BossState);
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*NOT_STARTED*/ 0, 0), DcAnchorDoneVia::None);
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*FAIL*/ 2, 0), DcAnchorDoneVia::None);
+
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kRazuviousOpenerEvent);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(ev->endBossStateIndex, static_cast<int32>(kBossRazuviousSlot));
+    for (uint32 state : {1u, 3u})
+        EXPECT_TRUE(DcPartyWideChain::EndedBy(*ev, state)) << state;
+    for (uint32 state : {0u, 2u})
+        EXPECT_FALSE(DcPartyWideChain::EndedBy(*ev, state)) << state;
+}
+
+// Muster, the Mind Control opener, and the tank's engage only as the fallback.
+TEST(DcNaxxramasTest, RazuviousOpenerMustersThenMindControlsThenEngages)
+{
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kRazuviousOpenerEvent);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(ev->gate, DcDifficultyGate::HeroicOnly);
+    EXPECT_EQ(ev->activation, EventActivation::Anchored);
+    EXPECT_TRUE(ev->persistent);
+    EXPECT_FALSE(ev->partyWide);
+    ASSERT_EQ(ev->steps.size(), 3u);
+    EXPECT_EQ(ev->steps[0].kind, EventStepKind::Custom);
+    EXPECT_EQ(ev->steps[0].hookId, DC_HOOK_RAID_MUSTER);
+    EXPECT_EQ(ev->steps[0].timeoutMs, 1260000u);
+    EXPECT_EQ(ev->steps[1].kind, EventStepKind::Custom);
+    EXPECT_EQ(ev->steps[1].hookId, kRazuviousOpenerHook);
+    EXPECT_TRUE(ObjectiveHookRegistry::Has(kRazuviousOpenerHook));
+    EXPECT_GT(ev->steps[1].timeoutMs, 0u);
+    EXPECT_EQ(ev->steps[2].kind, EventStepKind::KillCreature);
+    EXPECT_EQ(ev->steps[2].creatureEntry, kRazuvious40);
+    EXPECT_TRUE(ev->steps[2].engage);
 }

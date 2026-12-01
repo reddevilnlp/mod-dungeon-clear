@@ -853,6 +853,7 @@ namespace
             RegisterBlackrockDepthsHooks(t);
             RegisterBlackrockSpireHooks(t);
             RegisterBlackfathomDeepsHooks(t);
+            RegisterNaxxramasHooks(t);
             return t;
         }();
         return kHooks;

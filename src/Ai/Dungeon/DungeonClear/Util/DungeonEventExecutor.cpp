@@ -1316,6 +1316,29 @@ StepResult DungeonEventExecutor::RunStep(Player* bot, AiObjectContext* context,
             if (DcCombatFlag::AnyPartyEngagement(bot) || DcRezRecovery::IsPending(bot))
                 return StepResult::Running;
 
+            // A room the whole party must be in: hold the shot for whoever is
+            // still outside it (a straggler, a ghost walking back, a member just
+            // rezzed at the gate).
+            if (step.partyBoxMin != step.partyBoxMax)
+            {
+                if (Group* group = bot->GetGroup())
+                {
+                    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                    {
+                        Player* member = ref->GetSource();
+                        if (!member || !member->IsAlive() || !member->IsInMap(bot))
+                            continue;
+                        G3D::Vector3 const at(member->GetPositionX(), member->GetPositionY(),
+                                              member->GetPositionZ());
+                        if (member->IsBeingTeleported() || !member->InSamePhase(bot) ||
+                            at.x < step.partyBoxMin.x || at.x > step.partyBoxMax.x ||
+                            at.y < step.partyBoxMin.y || at.y > step.partyBoxMax.y ||
+                            at.z < step.partyBoxMin.z || at.z > step.partyBoxMax.z)
+                            return holdFor(("waiting for " + member->GetName() + " inside the room.").c_str());
+                    }
+                }
+            }
+
             // The weapon first: it neither walks the tank nor moves the target.
             // The class opener only when there is none, and never Death Grip.
             auto pull = DcActionShared::ResolveRangedWeaponPull(botAI, bot);

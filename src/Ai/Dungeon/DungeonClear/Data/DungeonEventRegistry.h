@@ -415,6 +415,13 @@ struct EventStep
     // over the landing (the Blackfathom stones have 2.9-4.2yd of headroom).
     float  jumpSpeedZ{0.0f};
 
+    // --- RangedPull only --------------------------------------------------
+    // The room the whole party must stand in before the shot (see
+    // EventBuilder::WhenPartyInside). A gate that shuts on the pull leaves
+    // anyone outside it out of the fight. Unset (min == max) => no such hold.
+    G3D::Vector3 partyBoxMin{0.0f, 0.0f, 0.0f};
+    G3D::Vector3 partyBoxMax{0.0f, 0.0f, 0.0f};
+
     // --- UseGameObject only -----------------------------------------------
     // SKIP the click (report Done without Use()) when the map's InstanceScript
     // GetData(skipIfDataId) == skipIfDataValue. For a GO whose script has no
@@ -1093,6 +1100,10 @@ public:
     // Tag the nearest alive `creatureEntry` within `searchRadius` with the
     // leader's ranged pull, from where it stands (see EventStepKind::RangedPull).
     EventBuilder& RangedPull(uint32 creatureEntry, float searchRadius = 60.0f);
+    // Hold the LAST-added RangedPull until every alive party member in the map
+    // stands inside the box [min, max]. Chain right after the step:
+    //   .RangedPull(boss, 40.0f).WhenPartyInside({x0, y0, z0}, {x1, y1, z1})
+    EventBuilder& WhenPartyInside(G3D::Vector3 const& min, G3D::Vector3 const& max);
     // Protect a moving escortee (see EventStepKind::EscortCreature). `escortee` is
     // the NPC entry, `startGossipOption` the menu option that starts (and, when the
     // escortee re-offers a gossip mid-route, RESUMES) its scripted escort, and

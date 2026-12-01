@@ -116,6 +116,10 @@ void RegisterBlackrockSpireHooks(ObjectiveHookRegistry::HookTable& out);
 // the events in BlackfathomDeepsEvents.cpp, which owns the pool geometry.
 void RegisterBlackfathomDeepsHooks(ObjectiveHookRegistry::HookTable& out);
 
+// Naxxramas (map 533) — the Razuvious 40 Mind Control opener (id 67). Lives
+// beside the events in NaxxramasEvents.cpp, which owns the camp geometry.
+void RegisterNaxxramasHooks(ObjectiveHookRegistry::HookTable& out);
+
 // Karazhan (map 532) — the Guardian's Library pit rescue (id 65). Lives beside
 // the events in KarazhanEvents.cpp; geometry in Util/DcKaraLibraryPit.h. Chess
 // (ids 42-43) registers through RegisterKarazhanChessHooks.

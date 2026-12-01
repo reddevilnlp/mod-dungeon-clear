@@ -79,6 +79,26 @@ namespace
         return out;
     }
 
+    // The same, with every point of a RawPath leg: a walk authored as one polyline.
+    std::vector<G3D::Vector3> WalkAndPathPoints(DungeonEvent const& ev)
+    {
+        std::vector<G3D::Vector3> out;
+        for (EventStep const& s : ev.steps)
+        {
+            if (s.kind == EventStepKind::MoveTo)
+                out.emplace_back(s.x, s.y, s.z);
+            else if (s.kind == EventStepKind::RawPath)
+            {
+                for (G3D::Vector3 const& p : s.path)
+                {
+                    if (out.empty() || (p - out.back()).length() > 0.01f)
+                        out.push_back(p);
+                }
+            }
+        }
+        return out;
+    }
+
     bool Dry(dtNavMesh const* mesh, G3D::Vector3 const& p, float& drop)
     {
         G3D::Vector3 any, ground;
@@ -228,7 +248,7 @@ TEST(DcNaxxramasRouteProbe, MaggotTunnelLegsRouteOnDryGround)
         GTEST_SKIP() << m.skip;
     DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kMaggotTunnelEvent);
     ASSERT_NE(ev, nullptr);
-    std::vector<G3D::Vector3> const pts = WalkPoints(*ev);
+    std::vector<G3D::Vector3> const pts = WalkAndPathPoints(*ev);
     ASSERT_GE(pts.size(), 2u);
 
     std::printf("=== Naxxramas (533) maggot tunnel walk ===\n");

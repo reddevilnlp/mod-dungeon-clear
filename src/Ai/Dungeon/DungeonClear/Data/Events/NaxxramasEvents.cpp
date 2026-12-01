@@ -7,11 +7,23 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonRosterBuilders.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/ObjectiveHookRegistry.h"
 
+#include "Ai/Dungeon/DungeonClear/Action/DcActionShared.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcCombatFlag.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcMovement.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRezRecovery.h"
+#include "Creature.h"
+#include "Group.h"
 #include "InstanceScript.h"
+#include "Log.h"
+#include "MotionMaster.h"
 #include "Player.h"
+#include "Playerbots.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 
+#include <algorithm>
+#include <cmath>
 #include <iterator>
+#include <list>
 
 // --- Naxxramas (map 533) -----------------------------------------------------
 //
@@ -136,8 +148,9 @@
 // A travel OBJECTIVE on Loatheb's DBC bit (5), so it runs straight after
 // Heigan (4), done when the script's BOSS_LOATHEB slot reads DONE. A started
 // persistent objective stands the pull system down. The raid gathers inside
-// Heigan's exit door and every bot walks the Detour centreline itself, fighting
-// what comes, to a camp 25yd short of Loatheb's door; Loatheb's own row and its
+// Heigan's exit door and every bot walks the Detour centreline itself, as one
+// RawPath polyline (a party-wide chain needs an off-mesh step), fighting what
+// comes, to a camp 25yd short of Loatheb's door; Loatheb's own row and its
 // muster take it from there. The points are the archived 40/40 transit
 // (DcNaxx40LoathebTransit, cd5e0c2): 152.7yd over 31 dry polygons, its 617
 // centreline samples dry on the VMAP. The archive run crossed with 17 maggots
@@ -195,6 +208,28 @@
 //
 // The shot point is the old raid-dev branch's (fix/naxx40-gothik-pull), not
 // yet validated live.
+//
+// The shot also waits for every alive member inside his room's living side
+// (x 2633.84-2750.49, y -3434 to -3360.78, z 264-275, the archived opener's
+// box, DC 7660464): the muster can release with a ghost still walking back or a
+// member rezzed at the gate, and the gate would shut them out. The muster step
+// gets the full configurable budget, as the Horsemen's does.
+//
+// --- Razuvious 40: open with a Mind Controlled Understudy ---------------------
+//
+// Razuvious 40 (IP, 351036) hits far too hard for a player tank, and the
+// playerbots Razuvious 40 tactic has two priests keep Understudies (351084)
+// under Mind Control, taunting him in turns. A tank pull gives him the tank
+// for the 3s cast and the walk into Mind Control range.
+//
+// An ENCOUNTER OPENER objective on his DBC bit (6), ahead of his row, at the
+// archived opener's camp (DC 6928c30). Its event: the raid muster there; then
+// the priest the playerbots roster picks first takes the nearest Understudy
+// with Mind Control and sends it at him under Bone Barrier, so the fight
+// starts on it; then a tank engage, reached only when no priest or no
+// Understudy in reach made the opener impossible. It ends when BOSS_RAZUVIOUS
+// reads IN_PROGRESS or DONE and is due again after a wipe. Not yet validated
+// live in this form.
 //
 // --- The Four Horsemen 40: muster inside the gate, hold until DONE -----------
 //
@@ -352,6 +387,10 @@ namespace
 
     // The living-side floor under the balcony, 24.5yd from Gothik.
     constexpr float kGothikPullX = 2659.0f, kGothikPullY = -3387.0f, kGothikPullZ = 267.685f;
+    // His sealed room's living side, south of the IN_LIVE_SIDE line: the box the
+    // archived opener (DC 7660464) held the shot on until the whole raid stood in it.
+    G3D::Vector3 const kGothikRoomMin{2633.84f, -3434.0f, 264.0f};
+    G3D::Vector3 const kGothikRoomMax{2750.49f, -3360.78f, 275.0f};
 
     // --- the Four Horsemen 40 muster -----------------------------------------
     constexpr uint32 kEventHorsemenMuster40 = 14;  // 40-man only
@@ -385,6 +424,140 @@ namespace
         {2849.067f, -3780.267f, 273.691f},
         {2909.766f, -3793.4153f, 273.58624f},  // the camp
     };
+
+    // The walk as one RawPath: from the gather, through the centreline points, cut into pieces no longer than
+    // 12yd (an off-mesh chain's spacing bound). Each leg routes straight on the dry mesh, so the pieces stay on it.
+    std::vector<G3D::Vector3> MaggotTunnelPolyline()
+    {
+        constexpr float kMaxSpacing = 12.0f;
+        std::vector<G3D::Vector3> out{{kMaggotTunnelStartX, kMaggotTunnelStartY, kMaggotTunnelStartZ}};
+        for (G3D::Vector3 const& next : kMaggotTunnelWalk)
+        {
+            G3D::Vector3 const from = out.back();
+            int const pieces = std::max(1, static_cast<int>(std::ceil((next - from).length() / kMaxSpacing)));
+            for (int i = 1; i <= pieces; ++i)
+                out.push_back(from + (next - from) * (static_cast<float>(i) / pieces));
+        }
+        return out;
+    }
+
+    // --- the Razuvious 40 opener -----------------------------------------------
+    constexpr uint32 kEventRazuviousOpener40 = 17;    // 40-man only
+    constexpr uint32 kRazuviousBit = 6;               // DBC bit; Gothik is 7
+    constexpr uint32 kBossRazuvious = 10;             // BOSS_RAZUVIOUS
+    constexpr uint32 kRazuviousOpenerObjective = 6;   // OBJ(6)
+    constexpr uint32 kHookRazuviousOpener40 = 67;
+    constexpr uint32 kRazuvious40 = 351036;
+    constexpr uint32 kUnderstudy40 = 351084;
+    constexpr uint32 kMindControl = 605;
+    constexpr uint32 kBoneBarrier = 29061;
+    constexpr uint32 kBoneBarrierCooldownMs = 30000;
+    // Mind Control reaches 20yd; the bounding radii are left as margin.
+    constexpr float kMindControlRange = 20.0f;
+    constexpr float kRazuviousSearchRadius = 80.0f;
+
+    // The archived opener's camp (DC 6928c30): out of aggro, with the nearest
+    // Understudy inside Mind Control range of the priest beside the tank.
+    constexpr float kRazuviousCampX = 2801.0f, kRazuviousCampY = -3104.0f, kRazuviousCampZ = 268.012f;
+
+    // The priest who opens: the first of the two playerbots Razuvious 40 roster
+    // (Razuvious40::MindControlRoster) — a non-healer priest first, else the last
+    // healer in group order — so its in-fight rotation keeps this Understudy.
+    Player* RazuviousOpenerPriest(Player* tank)
+    {
+        Group* group = tank->GetGroup();
+        if (!group)
+            return nullptr;
+        Player* lastHealer = nullptr;
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* member = ref->GetSource();
+            if (!member || member->getClass() != CLASS_PRIEST || !member->IsAlive() || !member->IsInMap(tank) ||
+                !GET_PLAYERBOT_AI(member) || !member->HasSpell(kMindControl))
+                continue;
+            if (!PlayerbotAI::IsHeal(member))
+                return member;
+            lastHealer = member;
+        }
+        return lastHealer;
+    }
+
+    // Leader-run, after the raid muster at the camp. The priest takes the
+    // nearest Understudy with Mind Control, then sends it at Razuvious under
+    // Bone Barrier; the fight starts on the Understudy, not on the tank, and
+    // the playerbots Razuvious 40 tactic takes over. Without a priest, or with
+    // no Understudy in its reach, Done: the tank's engage step pulls instead.
+    ObjectiveArriveResult OpenRazuvious40(Player* tank, AiObjectContext* /*context*/,
+                                          DungeonBossInfo const& /*info*/)
+    {
+        InstanceScript* inst = DcTargeting::GetInstanceScript(tank);
+        if (!inst)
+            return ObjectiveArriveResult::Done;
+        EncounterState const state = inst->GetBossState(kBossRazuvious);
+        if (state == IN_PROGRESS || state == DONE)
+            return ObjectiveArriveResult::Done;
+        Creature* boss = tank->FindNearestCreature(kRazuvious40, kRazuviousSearchRadius, /*alive*/ true);
+        if (!boss)
+            return ObjectiveArriveResult::Done;
+        if (DcCombatFlag::AnyPartyEngagement(tank) || DcRezRecovery::IsPending(tank))
+            return ObjectiveArriveResult::Running;
+
+        Player* priest = RazuviousOpenerPriest(tank);
+        PlayerbotAI* priestAI = priest ? GET_PLAYERBOT_AI(priest) : nullptr;
+        if (!priestAI)
+        {
+            LOG_INFO("playerbots.dungeonclear", "[DC:{}] Razuvious 40 opener: no priest with Mind Control, "
+                     "the tank pulls", tank->GetName());
+            return ObjectiveArriveResult::Done;
+        }
+
+        Unit* charm = priest->GetCharm();
+        if (charm && charm->GetEntry() == kUnderstudy40 && charm->IsAlive())
+        {
+            if (!charm->HasAura(kBoneBarrier) && !charm->HasSpellCooldown(kBoneBarrier))
+            {
+                charm->CastSpell(charm, kBoneBarrier, true);
+                charm->AddSpellCooldown(kBoneBarrier, 0, kBoneBarrierCooldownMs);
+            }
+            if (charm->GetVictim() != boss)
+            {
+                charm->Attack(boss, true);
+                charm->GetMotionMaster()->MoveChase(boss);
+                LOG_INFO("playerbots.dungeonclear", "[DC:{}] Razuvious 40 opener: {} sends its Understudy in",
+                         tank->GetName(), priest->GetName());
+            }
+            return ObjectiveArriveResult::Running;
+        }
+
+        // Keep the priest still: moving breaks the channel.
+        DcMovement::StopBot(priest, DcMovement::Stop::Hold);
+        if (priest->IsNonMeleeSpellCast(false))
+            return ObjectiveArriveResult::Running;
+
+        Creature* understudy = nullptr;
+        std::list<Creature*> studies;
+        priest->GetCreatureListWithEntryInGrid(studies, kUnderstudy40, kRazuviousSearchRadius);
+        for (Creature* study : studies)
+        {
+            if (study->IsAlive() && !study->IsCharmed() && !study->IsInCombat() &&
+                (!understudy || priest->GetExactDist(study) < priest->GetExactDist(understudy)))
+                understudy = study;
+        }
+        if (!understudy || !priest->IsWithinDistInMap(understudy, kMindControlRange) ||
+            !priest->IsWithinLOSInMap(understudy))
+        {
+            LOG_INFO("playerbots.dungeonclear", "[DC:{}] Razuvious 40 opener: no Understudy within {}'s reach, "
+                     "the tank pulls", tank->GetName(), priest->GetName());
+            return ObjectiveArriveResult::Done;
+        }
+
+        priest->SetSelection(understudy->GetGUID());
+        DcActionShared::DcFaceIfNeeded(priest, understudy);
+        if (priestAI->CastSpell(kMindControl, understudy))
+            LOG_INFO("playerbots.dungeonclear", "[DC:{}] Razuvious 40 opener: {} casts Mind Control at {:.1f}yd",
+                     tank->GetName(), priest->GetName(), priest->GetExactDist(understudy));
+        return ObjectiveArriveResult::Running;
+    }
 
     bool BossDone(InstanceScript* inst, uint32 bossId)
     {
@@ -510,15 +683,34 @@ void RegisterNaxxramasEvents(std::vector<DungeonEvent>& out)
                       .Build());
 
     // The Gothik 40 pull: muster on the living-side floor, then the tank shoots
-    // him off the balcony. Over when the encounter starts.
+    // him off the balcony once the whole raid is inside his room (the gate shuts
+    // on the pull). The muster gets the full configurable budget, like the
+    // Horsemen's. Over when the encounter starts.
     out.push_back(EventBuilder(kMapId, kEventGothikPull40, "Pull Gothik from the living side")
                       .Anchored(kGothikBit)
                       .Persistent()
                       .HeroicOnly()
                       .EndsWhenBossState(kBossGothik, DcBossStateBit(IN_PROGRESS) | DcBossStateBit(DONE))
                       .Custom(DC_HOOK_RAID_MUSTER)
-                      .Timeout(240000)
+                      .Timeout(1260000)
                       .RangedPull(kGothik40, /*searchRadius*/ 40.0f)
+                      .WhenPartyInside(kGothikRoomMin, kGothikRoomMax)
+                      .Timeout(300000)
+                      .Build());
+
+    // The Razuvious 40 opener: muster at the camp, a priest takes an Understudy
+    // and opens the fight with it; the tank's engage only when that cannot be
+    // done. Over when the encounter starts.
+    out.push_back(EventBuilder(kMapId, kEventRazuviousOpener40, "Open Razuvious with a Mind Control")
+                      .Anchored(kRazuviousBit)
+                      .Persistent()
+                      .HeroicOnly()
+                      .EndsWhenBossState(kBossRazuvious, DcBossStateBit(IN_PROGRESS) | DcBossStateBit(DONE))
+                      .Custom(DC_HOOK_RAID_MUSTER)
+                      .Timeout(1260000)
+                      .Custom(kHookRazuviousOpener40)
+                      .Timeout(60000)
+                      .KillCreatureEngage(kRazuvious40, 1, kRazuviousSearchRadius)
                       .Timeout(120000)
                       .Build());
 
@@ -551,20 +743,20 @@ void RegisterNaxxramasEvents(std::vector<DungeonEvent>& out)
                       .Build());
 
     // The maggot tunnel: gather inside Heigan's exit door, then every bot walks
-    // the centreline to the camp. 40-man only: only its legs have been walked.
-    EventBuilder maggots(kMapId, kEventMaggotTunnel40, "Cross the maggot tunnel to Loatheb");
-    maggots.Anchored(kLoathebBit)
-        .Persistent()
-        .PartyWide()
-        .HeroicOnly()
-        .ReleaseTogether()
-        .ResumeAlongWalk()
-        .StragglerWindow(60000)
-        .MoveTo(kMaggotTunnelStartX, kMaggotTunnelStartY, kMaggotTunnelStartZ, /*radius*/ 3.0f)
-        .Gather();
-    for (G3D::Vector3 const& point : kMaggotTunnelWalk)
-        maggots.MoveTo(point.x, point.y, point.z, /*radius*/ 2.0f);
-    out.push_back(maggots.Build());
+    // the centreline to the camp as one polyline, driven verbatim so pathing
+    // never cuts a turn through the slime. 40-man only: only its legs have been
+    // walked.
+    out.push_back(EventBuilder(kMapId, kEventMaggotTunnel40, "Cross the maggot tunnel to Loatheb")
+                      .Anchored(kLoathebBit)
+                      .Persistent()
+                      .PartyWide()
+                      .HeroicOnly()
+                      .ReleaseTogether()
+                      .StragglerWindow(60000)
+                      .MoveTo(kMaggotTunnelStartX, kMaggotTunnelStartY, kMaggotTunnelStartZ, /*radius*/ 3.0f)
+                      .Gather()
+                      .RawPath(MaggotTunnelPolyline(), /*arriveRadius*/ 2.0f)
+                      .Build());
 }
 
 void RegisterNaxxramasRoster(std::vector<BossRosterPatch>& t)
@@ -624,5 +816,17 @@ void RegisterNaxxramasRoster(std::vector<BossRosterPatch>& t)
                                             /*gateEntry*/ 0, /*hook*/ 0, kEventMaggotTunnel40);
     maggots.doneBossStateIndex = kBossLoatheb;
     forty.add.push_back(std::move(maggots));
+    DungeonBossInfo razuvious = MakeObjective(OBJ(kRazuviousOpenerObjective), kRazuviousBit, kMapId,
+                                              "Open Razuvious with a Mind Control", kRazuviousCampX,
+                                              kRazuviousCampY, kRazuviousCampZ, /*arriveRadius*/ 2.0f,
+                                              /*gateEntry*/ 0, /*hook*/ 0, kEventRazuviousOpener40);
+    razuvious.doneBossStateIndex = kBossRazuvious;
+    razuvious.opensEncounter = true;
+    forty.add.push_back(std::move(razuvious));
     t.push_back(std::move(forty));
+}
+
+void RegisterNaxxramasHooks(ObjectiveHookRegistry::HookTable& out)
+{
+    ObjectiveHookRegistry::AddHook(out, kHookRazuviousOpener40, &OpenRazuvious40);
 }

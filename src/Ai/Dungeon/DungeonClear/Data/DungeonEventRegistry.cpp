@@ -537,6 +537,16 @@ EventBuilder& EventBuilder::RangedPull(uint32 creatureEntry, float searchRadius)
     return *this;
 }
 
+EventBuilder& EventBuilder::WhenPartyInside(G3D::Vector3 const& min, G3D::Vector3 const& max)
+{
+    if (!_ev.steps.empty() && _ev.steps.back().kind == EventStepKind::RangedPull)
+    {
+        _ev.steps.back().partyBoxMin = min;
+        _ev.steps.back().partyBoxMax = max;
+    }
+    return *this;
+}
+
 EventBuilder& EventBuilder::EscortCreature(uint32 escortee, int32 startGossipOption,
                                            uint32 doneEntry, int32 doneBit,
                                            float standoff, float threatRadius,
