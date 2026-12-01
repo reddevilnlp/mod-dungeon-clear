@@ -3,7 +3,8 @@
  * and/or modify it under version 3 of the License, or (at your option), any later version.
  */
 
-// Navmesh probe for the Naxxramas 40 Toxic Tunnel chain (map 533, event 11):
+// Navmesh probe for the Naxxramas 40 Toxic Tunnel chain (map 533, event 11)
+// and the maggot tunnel to Loatheb (event 16). The Toxic Tunnel:
 // Grobbulus's floor, up the ramp, along the walkway, through the pipe, a glide
 // out over Gluth's room and a drop onto his floor.
 //
@@ -40,6 +41,7 @@ namespace
 {
     constexpr uint32_t kMap = 533;
     constexpr uint32 kToxicTunnelEvent = 11;
+    constexpr uint32 kMaggotTunnelEvent = 16;
     constexpr float kGluth[3] = {3283.09f, -3156.96f, 297.788f};
 
     // A ground-only snap more than this below the permissive one is liquid.
@@ -214,5 +216,38 @@ TEST(DcNaxxramasRouteProbe, ThaddiusPlatformIsReachedOnlyByTheJump)
         std::printf("  [walk] camp -> jump (%.1f,%.1f): complete=%d len2d=%.1f\n", s.jumpX, s.jumpY,
                     back.corridorComplete, back.routeLength2d);
         EXPECT_TRUE(back.reachable && back.corridorComplete) << "a fallen bot cannot walk back up";
+    }
+}
+
+// The Heigan -> Loatheb maggot tunnel (event 16): every leg routes on dry
+// ground and keeps to its line through the two turns.
+TEST(DcNaxxramasRouteProbe, MaggotTunnelLegsRouteOnDryGround)
+{
+    Mesh const m = Load();
+    if (m.skip)
+        GTEST_SKIP() << m.skip;
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kMaggotTunnelEvent);
+    ASSERT_NE(ev, nullptr);
+    std::vector<G3D::Vector3> const pts = WalkPoints(*ev);
+    ASSERT_GE(pts.size(), 2u);
+
+    std::printf("=== Naxxramas (533) maggot tunnel walk ===\n");
+    for (size_t i = 0; i < pts.size(); ++i)
+    {
+        float drop = 0.0f;
+        bool const onMesh = Dry(m.mesh.get(), pts[i], drop);
+        std::printf("  [point %2zu] (%.2f, %.2f, %.2f) onMesh=%d ground-drop %.2f\n", i, pts[i].x, pts[i].y,
+                    pts[i].z, onMesh, drop);
+        EXPECT_TRUE(onMesh) << "walk point " << i << " is off the navmesh";
+        EXPECT_LT(drop, kDryTolerance) << "walk point " << i << " stands in the slime";
+        if (i == 0)
+            continue;
+        DcNavHarness::RouteResult const r = DcNavHarness::Route(
+            m.mesh.get(), kMap, pts[i - 1].x, pts[i - 1].y, pts[i - 1].z, pts[i].x, pts[i].y, pts[i].z);
+        float const straight = std::hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+        std::printf("  [leg %2zu] reachable=%d complete=%d len2d=%.1f straight=%.1f %s\n", i, r.reachable,
+                    r.corridorComplete, r.routeLength2d, straight, r.failureReason.c_str());
+        EXPECT_TRUE(r.reachable && r.corridorComplete) << "leg " << i << " does not route";
+        EXPECT_LE(r.routeLength2d, straight * kDetourFactor + 3.0f) << "leg " << i << " leaves its line";
     }
 }

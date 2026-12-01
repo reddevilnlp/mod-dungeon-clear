@@ -124,6 +124,25 @@
 // 2026-11-10, DcNaxx40GluthTransit), whose bots walked them under a dry-path
 // filter; t/TestNaxxramasRouteProbe checks them against the 533 navmesh.
 //
+// --- Heigan -> Loatheb: the maggot tunnel (40-man) ---------------------------
+//
+// Heigan's exit door (181203) opens on a 150yd tunnel to Loatheb's door
+// (181496). It holds Eye Stalks, which never move, and Diseased and Rotting
+// Maggots (351033/351034) that respawn after 60s. The straight line from
+// door to door loses the floor in the two turns, and the Advanced Pull, left
+// on, dragged the packs back to camps behind the raid (archive 2026-11-15:
+// one camp 117.5yd back).
+//
+// A travel OBJECTIVE on Loatheb's DBC bit (5), so it runs straight after
+// Heigan (4), done when the script's BOSS_LOATHEB slot reads DONE. A started
+// persistent objective stands the pull system down. The raid gathers inside
+// Heigan's exit door and every bot walks the Detour centreline itself, fighting
+// what comes, to a camp 25yd short of Loatheb's door; Loatheb's own row and its
+// muster take it from there. The points are the archived 40/40 transit
+// (DcNaxx40LoathebTransit, cd5e0c2): 152.7yd over 31 dry polygons, its 617
+// centreline samples dry on the VMAP. The archive run crossed with 17 maggots
+// killed and no deaths. t/TestNaxxramasRouteProbe checks the legs.
+//
 // --- Thaddius 40: the opening on both platforms ------------------------------
 //
 // Thaddius 40 (IP boss_thaddius_40) starts NON_ATTACKABLE in his cage. The
@@ -350,6 +369,23 @@ namespace
     // The engage search reaches him from the muster spot.
     constexpr float kKelThuzadSearchRadius = 120.0f;
 
+    // --- the Heigan -> Loatheb maggot tunnel -----------------------------------
+    constexpr uint32 kEventMaggotTunnel40 = 16;      // 40-man only
+    constexpr uint32 kLoathebBit = 5;                 // DBC bit; Heigan is 4
+    constexpr uint32 kMaggotTunnelObjective = 5;      // OBJ(5)
+
+    // Inside Heigan's exit door: the objective anchor and the gather.
+    constexpr float kMaggotTunnelStartX = 2769.389f, kMaggotTunnelStartY = -3744.7686f,
+                    kMaggotTunnelStartZ = 273.6191f;
+
+    // The Detour centreline through the two turns, to the camp 25yd short of Loatheb's door.
+    G3D::Vector3 const kMaggotTunnelWalk[] = {
+        {2792.267f, -3748.533f, 273.691f},
+        {2823.733f, -3756.0f, 273.691f},
+        {2849.067f, -3780.267f, 273.691f},
+        {2909.766f, -3793.4153f, 273.58624f},  // the camp
+    };
+
     bool BossDone(InstanceScript* inst, uint32 bossId)
     {
         return inst->GetBossState(bossId) == DONE;
@@ -513,6 +549,22 @@ void RegisterNaxxramasEvents(std::vector<DungeonEvent>& out)
                       .KillCreatureEngage(kKelThuzad40, 1, kKelThuzadSearchRadius)
                       .Timeout(120000)
                       .Build());
+
+    // The maggot tunnel: gather inside Heigan's exit door, then every bot walks
+    // the centreline to the camp. 40-man only: only its legs have been walked.
+    EventBuilder maggots(kMapId, kEventMaggotTunnel40, "Cross the maggot tunnel to Loatheb");
+    maggots.Anchored(kLoathebBit)
+        .Persistent()
+        .PartyWide()
+        .HeroicOnly()
+        .ReleaseTogether()
+        .ResumeAlongWalk()
+        .StragglerWindow(60000)
+        .MoveTo(kMaggotTunnelStartX, kMaggotTunnelStartY, kMaggotTunnelStartZ, /*radius*/ 3.0f)
+        .Gather();
+    for (G3D::Vector3 const& point : kMaggotTunnelWalk)
+        maggots.MoveTo(point.x, point.y, point.z, /*radius*/ 2.0f);
+    out.push_back(maggots.Build());
 }
 
 void RegisterNaxxramasRoster(std::vector<BossRosterPatch>& t)
@@ -566,5 +618,11 @@ void RegisterNaxxramasRoster(std::vector<BossRosterPatch>& t)
     kelThuzad.doneBossStateIndex = kBossKelThuzad;
     kelThuzad.opensEncounter = true;
     forty.add.push_back(std::move(kelThuzad));
+    DungeonBossInfo maggots = MakeObjective(OBJ(kMaggotTunnelObjective), kLoathebBit, kMapId,
+                                            "Cross the maggot tunnel to Loatheb", kMaggotTunnelStartX,
+                                            kMaggotTunnelStartY, kMaggotTunnelStartZ, /*arriveRadius*/ 4.0f,
+                                            /*gateEntry*/ 0, /*hook*/ 0, kEventMaggotTunnel40);
+    maggots.doneBossStateIndex = kBossLoatheb;
+    forty.add.push_back(std::move(maggots));
     t.push_back(std::move(forty));
 }

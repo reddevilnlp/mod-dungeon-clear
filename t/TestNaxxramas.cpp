@@ -105,10 +105,10 @@ TEST(DcNaxxramasTest, FourHorsemenOn25Man)
 TEST(DcNaxxramasTest, FourHorsemenOnIndividualProgression40Man)
 {
     // Individual Progression runs its 40-man Naxxramas at raid difficulty 2.
-    // Rows 16 to 20 are the Toxic Tunnel, Thaddius opening, Gothik pull, Horsemen muster and
-    // Kel'Thuzad muster objectives.
+    // Rows 16 to 21 are the Toxic Tunnel, Thaddius opening, Gothik pull, Horsemen muster,
+    // Kel'Thuzad muster and maggot tunnel objectives.
     ExpectHorsemen(DcDiffKey::Raid(RAID_DIFFICULTY_10MAN_HEROIC), kMograine, kRivendare,
-                   2519.95f, -2947.47f, 245.64f, 20, kHorsemenMusterAnchor);
+                   2519.95f, -2947.47f, 245.64f, 21, kHorsemenMusterAnchor);
 }
 
 namespace
@@ -1164,4 +1164,94 @@ TEST(DcNaxxramasTest, ResumeAlongWalkIsSetOnlyOnNaxx40Events)
         EXPECT_FALSE(DcGateMatches(ev.gate, DcDiffKey::Raid(RAID_DIFFICULTY_25MAN_NORMAL))) << ev.name;
     }
     EXPECT_GE(flagged, 1);
+}
+
+// --- Heigan -> Loatheb: the maggot tunnel (40-man) ---------------------------
+
+namespace
+{
+    constexpr uint32 kHeigan = 15936;   // DerivedBase's bit-4 row
+    constexpr uint32 kLoatheb = 16011;  // DerivedBase's bit-5 row
+    constexpr uint32 kMaggotTunnelEvent = 16;
+    constexpr uint32 kMaggotTunnelAnchor = BossRosterRegistry::ObjectiveEntry(5);
+    constexpr uint32 kBossLoathebSlot = 5;  // BOSS_LOATHEB
+    // Heigan's exit door (181203), from the plague-wing survey.
+    constexpr float kHeiganExitDoorX = 2771.5f, kHeiganExitDoorY = -3737.3f;
+    // The archived transit's camp, 25yd short of Loatheb's door (181496).
+    G3D::Vector3 const kArchivedCamp{2909.766f, -3793.4153f, 273.58624f};
+}
+
+TEST(DcNaxxramasTest, MaggotTunnelRunsBetweenHeiganAndLoathebOn40Man)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const tunnel = IndexOf(out, kMaggotTunnelAnchor);
+    ASSERT_LT(tunnel, out.size());
+    DungeonBossInfo const& row = out[tunnel];
+    EXPECT_EQ(row.kind, DungeonAnchorKind::Objective);
+    EXPECT_EQ(row.eventId, kMaggotTunnelEvent);
+    EXPECT_EQ(row.encounterIndex, 5u) << "Loatheb's bit is the order key";
+    EXPECT_EQ(IndexOf(out, kHeigan) + 1, tunnel) << "the tunnel right after Heigan";
+    EXPECT_EQ(tunnel + 1, IndexOf(out, kLoatheb)) << "Loatheb right after the tunnel";
+
+    for (Difficulty d : {RAID_DIFFICULTY_10MAN_NORMAL, RAID_DIFFICULTY_25MAN_NORMAL})
+    {
+        auto const other = BossRosterRegistry::Apply(kMap, DcDiffKey::Raid(d), DerivedBase());
+        EXPECT_EQ(IndexOf(other, kMaggotTunnelAnchor), other.size()) << "difficulty " << d;
+    }
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kMaggotTunnelEvent);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(ev->gate, DcDifficultyGate::HeroicOnly);
+}
+
+// Done by the script's BOSS_LOATHEB slot: an instance with Loatheb dead never
+// walks the tunnel again, and a Loatheb pull does not reopen it.
+TEST(DcNaxxramasTest, MaggotTunnelIsDoneOnceLoathebIs)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const tunnel = IndexOf(out, kMaggotTunnelAnchor);
+    ASSERT_LT(tunnel, out.size());
+    DungeonBossInfo const& row = out[tunnel];
+    EXPECT_FALSE(row.opensEncounter);
+    EXPECT_EQ(row.doneBossStateIndex, static_cast<int32>(kBossLoathebSlot));
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*DONE*/ 3, 0), DcAnchorDoneVia::BossState);
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*IN_PROGRESS*/ 1, 0), DcAnchorDoneVia::None);
+    EXPECT_EQ(AnchorDoneByInstanceValues(row, /*NOT_STARTED*/ 0, 0), DcAnchorDoneVia::None);
+}
+
+// The raid gathers inside Heigan's exit door, then every bot walks the
+// centreline itself, released together, to the camp short of Loatheb's door.
+TEST(DcNaxxramasTest, MaggotTunnelGathersAtTheDoorAndWalksTheRaidToTheCamp)
+{
+    DungeonEvent const* ev = DungeonEventRegistry::Find(kMap, kMaggotTunnelEvent);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(ev->activation, EventActivation::Anchored);
+    EXPECT_TRUE(ev->persistent) << "a started objective stands the pull system down";
+    EXPECT_TRUE(ev->partyWide);
+    EXPECT_TRUE(ev->chainReleaseTogether);
+    EXPECT_TRUE(ev->chainResumeAlongWalk);
+    EXPECT_EQ(DcPartyWideChain::StragglerMs(*ev), 60000u);
+    ASSERT_EQ(ev->steps.size(), 5u);
+    for (EventStep const& s : ev->steps)
+        EXPECT_EQ(s.kind, EventStepKind::MoveTo);
+
+    auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
+    size_t const tunnel = IndexOf(out, kMaggotTunnelAnchor);
+    ASSERT_LT(tunnel, out.size());
+    EventStep const& first = ev->steps.front();
+    EXPECT_NEAR(first.x, out[tunnel].x, 0.01f);
+    EXPECT_NEAR(first.y, out[tunnel].y, 0.01f);
+    EXPECT_NEAR(first.z, out[tunnel].z, 0.01f);
+    EXPECT_LT(std::hypot(first.x - kHeiganExitDoorX, first.y - kHeiganExitDoorY), 10.0f)
+        << "the gather is at Heigan's exit door";
+
+    // One gather, before the first leg.
+    ASSERT_EQ(ev->chainGatherSteps.size(), 1u);
+    EXPECT_EQ(ev->chainGatherSteps[0], 1u);
+
+    // Short legs, so each keeps to the centreline through the turns.
+    for (size_t i = 1; i < ev->steps.size(); ++i)
+        EXPECT_LT((End(ev->steps[i]) - End(ev->steps[i - 1])).length(), 65.0f) << "leg " << i;
+
+    // The walk ends on the archived camp.
+    EXPECT_LT((End(ev->steps.back()) - kArchivedCamp).length(), 0.01f);
 }
