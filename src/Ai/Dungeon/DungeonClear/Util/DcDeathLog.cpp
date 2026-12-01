@@ -33,7 +33,7 @@ namespace
     // A spell noted by a modifier hook is joined to the OnDamage that follows it
     // in the same damage pass; anything this old belongs to another hit.
     constexpr uint32 PENDING_MAX_AGE_MS = 50;
-    constexpr size_t MAX_HITS = 4;
+    constexpr size_t MAX_HITS = 10;
 
     struct Hit
     {
@@ -65,9 +65,13 @@ namespace
         return DcDifficulty::IsNaxx40Run(victim->GetMap());
     }
 
-    std::string NameOf(Unit const* unit)
+    // Environmental damage (lava, falling) is dealt by the victim to itself; a null
+    // source is a despawned DoT caster or a killer the core dropped.
+    std::string NameOf(Unit const* unit, Unit const* victim)
     {
-        return unit ? unit->GetName() : std::string("environment");
+        if (!unit)
+            return "unknown";
+        return unit == victim ? std::string("self/environment") : unit->GetName();
     }
 
     void Note(Unit* victim, Unit* attacker, std::string spell)
@@ -99,7 +103,7 @@ namespace DcDeathLog
 
     void OnDamage(Unit* attacker, Unit* victim, uint32 damage)
     {
-        if (!damage || !Watched(victim))
+        if (!Watched(victim))
             return;
 
         uint32 const now = getMSTime();
@@ -110,9 +114,12 @@ namespace DcDeathLog
         Track& track = sTracks[victim->GetGUID()];
         bool const joined = track.pendingAt && track.pendingAttacker == attackerGuid &&
                             getMSTimeDiff(track.pendingAt, now) <= PENDING_MAX_AGE_MS;
-        track.hits.push_back({now, NameOf(attacker), joined ? track.pendingSpell : std::string("?"), damage,
-                              damage > health ? damage - health : 0});
+        // A fully absorbed hit still consumes its note, so it cannot label the next one.
         track.pendingAt = 0;
+        if (!damage)
+            return;
+        track.hits.push_back({now, NameOf(attacker, victim), joined ? track.pendingSpell : std::string("?"), damage,
+                              damage > health ? damage - health : 0});
         while (track.hits.size() > MAX_HITS)
             track.hits.pop_front();
     }
@@ -123,7 +130,7 @@ namespace DcDeathLog
             return;
 
         Player* player = victim->ToPlayer();
-        std::string killerText = NameOf(killer);
+        std::string killerText = NameOf(killer, victim);
         if (Creature const* creature = killer ? killer->ToCreature() : nullptr)
             killerText += Acore::StringFormat(" (entry {})", creature->GetEntry());
 
@@ -171,9 +178,12 @@ namespace
         }
 
         // The modifier hooks only read: damage is passed by reference and left untouched.
+        // The core also runs this hook for heal-over-time ticks; those are not hits.
         void ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, uint32& /*damage*/,
                                            SpellInfo const* spellInfo) override
         {
+            if (spellInfo && spellInfo->IsPositive())
+                return;
             DcDeathLog::NoteSpell(target, attacker, spellInfo);
         }
 

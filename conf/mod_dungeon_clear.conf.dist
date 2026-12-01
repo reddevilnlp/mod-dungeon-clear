@@ -699,6 +699,18 @@ Appender.DungeonClear=2,4,0,DungeonClear.log
 Logger.playerbots.dungeonclear=4,DungeonClear
 
 #
+#    DungeonClear.DeathLog
+#        1 (default): on a Naxxramas 40 run, write one line per player death to
+#        DungeonClear.log: who died, where, the killer, and up to 10 hits of
+#        the 6 s before (spell, attacker, amount, overkill). Diagnostics only;
+#        no behaviour depends on it. 0 turns it off. Honoured live on `.reload config`.
+#
+#        Default: 1
+#
+
+DungeonClear.DeathLog = 1
+
+#
 #    Advanced-pull sub-channel (playerbots.dungeonclear.pull).
 #
 #        Advanced pull (LOS pull-to-camp) logs to its OWN child category so it
@@ -798,18 +810,6 @@ DungeonClear.PathCenterSmoothIters = 2
 #
 
 DungeonClear.WaterPathCost = 3.0
-
-#
-#    DungeonClear.DeathLog
-#        1 (default): on a Naxxramas 40 run, write one line per player death to
-#        DungeonClear.log: who died, where, the killer, and the last hits of the
-#        6 s before (spell, attacker, amount, overkill). Diagnostics only; no
-#        behaviour depends on it. 0 turns it off. Honoured live on `.reload config`.
-#
-#        Default: 1
-#
-
-DungeonClear.DeathLog = 1
 
 #
 #    DungeonClear.MagmaPathCost
