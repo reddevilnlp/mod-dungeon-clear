@@ -800,6 +800,18 @@ DungeonClear.PathCenterSmoothIters = 2
 DungeonClear.WaterPathCost = 3.0
 
 #
+#    DungeonClear.DeathLog
+#        1 (default): on a Naxxramas 40 run, write one line per player death to
+#        DungeonClear.log: who died, where, the killer, and the last hits of the
+#        6 s before (spell, attacker, amount, overkill). Diagnostics only; no
+#        behaviour depends on it. 0 turns it off. Honoured live on `.reload config`.
+#
+#        Default: 1
+#
+
+DungeonClear.DeathLog = 1
+
+#
 #    DungeonClear.MagmaPathCost
 #        As WaterPathCost, but for magma/lava polys — set high so the route shuns
 #        lava strongly while still treating it as a last-resort surface when there

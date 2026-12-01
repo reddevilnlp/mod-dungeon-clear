@@ -102,6 +102,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcStratTrapAlley.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcFirstContact.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPullBrake.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcDeathLog.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcLaneCrossing.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearUtil.h"
 #include "TestRun/DcTestDriver.h"
@@ -914,6 +915,7 @@ void AddSC_dungeon_clear_module()
     new DungeonClearSpectatorDeathGuardScript();
     new DungeonClearLeaderFirstHitScript();
     DcLaneCrossing::AddScripts();
+    DcDeathLog::AddScripts();
     new DungeonClearReaperScript();
     new DungeonClearZfStraySummonScript();
     new DungeonClearStratFallenCritterScript();
