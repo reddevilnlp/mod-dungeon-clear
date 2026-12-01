@@ -211,23 +211,28 @@ namespace DcChainResume
         if (!ev.chainResumeAlongWalk)
             return out;
 
+        // Leader-only steps in front of the walk (a muster, a wait) are not walked.
+        size_t first = 0;
+        while (first < ev.steps.size() && !IsMovementStepKind(ev.steps[first].kind))
+            ++first;
+
         // The last candidate step.
-        size_t last = 0;
-        for (size_t i = 0; i < ev.steps.size(); ++i)
+        size_t last = first;
+        for (size_t i = first; i < ev.steps.size(); ++i)
         {
             EventStep const& s = ev.steps[i];
             if (s.kind != EventStepKind::MoveTo || !s.sidePoints.empty())
                 break;
             int32 const g = DcChainGather::GatherAt(ev, static_cast<uint32>(i));
-            if (i > 0 && g != DcChainGather::NONE && static_cast<uint32>(g) >= gathersOpened)
+            if (i > first && g != DcChainGather::NONE && static_cast<uint32>(g) >= gathersOpened)
                 break;
             last = i;
         }
-        if (last == 0 || ev.steps.empty() || ev.steps[0].kind != EventStepKind::MoveTo)
+        if (last == first || ev.steps[first].kind != EventStepKind::MoveTo)
             return out;
 
         float best = -1.0f;
-        for (size_t i = 1; i <= last; ++i)
+        for (size_t i = first + 1; i <= last; ++i)
         {
             EventStep const& a = ev.steps[i - 1];
             EventStep const& b = ev.steps[i];

@@ -11,6 +11,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcCombatFlag.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcMovement.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRezRecovery.h"
+#include "Ai/Raid/Naxx/NaxxBossHelper.h"
 #include "Creature.h"
 #include "Group.h"
 #include "InstanceScript.h"
@@ -441,6 +442,38 @@ namespace
         return out;
     }
 
+    // --- the Toxic Tunnel start: wait out Grobbulus's leftovers ----------------
+    constexpr uint32 kHookGrobbulusFloorClear40 = 68;
+
+    // Leader-run before the tunnel chain begins. The raid leaves Grobbulus's floor
+    // only once no bot there carries a Mutating Injection (it bursts into a cloud
+    // where the bot stands) and none is in, or walking into, a Poison Cloud: the
+    // chain replaces every bot's spline, so a bot released mid-escape would stop
+    // in the gas. The playerbots Grobbulus 40 tactic walks them out meanwhile.
+    // Both clear on their own: an injection lasts 10s, a cloud about 75s.
+    ObjectiveArriveResult WaitGrobbulusFloorClear40(Player* leader, AiObjectContext* context,
+                                                    DungeonBossInfo const& /*info*/)
+    {
+        Group* group = leader->GetGroup();
+        if (!group)
+            return ObjectiveArriveResult::Done;
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* member = ref->GetSource();
+            if (!member || !member->IsAlive() || !member->IsInMap(leader) || !leader->InSamePhase(member) ||
+                !GET_PLAYERBOT_AI(member) || !Grobbulus40::OnRoomFloor(member))
+                continue;
+            std::vector<Grobbulus40::Cloud> const* clouds = Grobbulus40::ObserveClouds(member);
+            if (member->HasAura(Grobbulus40::SpellMutatingInjection) ||
+                (clouds && Grobbulus40::NeedsEscape(member, *clouds)))
+            {
+                DcActionShared::SetPhase(context, "waiting out Grobbulus's clouds");
+                return ObjectiveArriveResult::Running;
+            }
+        }
+        return ObjectiveArriveResult::Done;
+    }
+
     // --- the Razuvious 40 opener -----------------------------------------------
     constexpr uint32 kEventRazuviousOpener40 = 17;    // 40-man only
     constexpr uint32 kRazuviousBit = 6;               // DBC bit; Gothik is 7
@@ -648,6 +681,7 @@ void RegisterNaxxramasEvents(std::vector<DungeonEvent>& out)
         .ReleaseTogether()
         .ResumeAlongWalk()
         .StragglerWindow(90000)
+        .Custom(kHookGrobbulusFloorClear40)
         .MoveTo(kTunnelStartX, kTunnelStartY, kTunnelStartZ, /*radius*/ 3.0f);
     for (size_t i = 0; i < std::size(kTunnelWalk); ++i)
     {
@@ -829,4 +863,5 @@ void RegisterNaxxramasRoster(std::vector<BossRosterPatch>& t)
 void RegisterNaxxramasHooks(ObjectiveHookRegistry::HookTable& out)
 {
     ObjectiveHookRegistry::AddHook(out, kHookRazuviousOpener40, &OpenRazuvious40);
+    ObjectiveHookRegistry::AddHook(out, kHookGrobbulusFloorClear40, &WaitGrobbulusFloorClear40);
 }

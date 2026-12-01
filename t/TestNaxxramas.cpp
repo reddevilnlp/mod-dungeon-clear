@@ -302,11 +302,16 @@ TEST(DcNaxxramasTest, ToxicTunnelIsAPartyWideWalkGlideAndDrop)
     EXPECT_TRUE(ev->partyWide) << "every bot walks the tunnel and jumps itself";
     ASSERT_GE(ev->steps.size(), 4u);
 
-    // Starts on the objective anchor.
+    // The leader first waits out Grobbulus's clouds and injections on his floor:
+    // a leader-only step, so the chain (and the followers) start after it.
+    EXPECT_EQ(ev->steps[0].kind, EventStepKind::Custom);
+    EXPECT_TRUE(ObjectiveHookRegistry::Has(ev->steps[0].hookId));
+
+    // Then starts on the objective anchor.
     auto const out = BossRosterRegistry::Apply(kMap, k40, DerivedBase());
     size_t const tunnel = IndexOf(out, kToxicTunnelAnchor);
     ASSERT_LT(tunnel, out.size());
-    EventStep const& first = ev->steps.front();
+    EventStep const& first = ev->steps[1];
     EXPECT_EQ(first.kind, EventStepKind::MoveTo);
     EXPECT_NEAR(first.x, out[tunnel].x, 0.01f);
     EXPECT_NEAR(first.y, out[tunnel].y, 0.01f);
@@ -314,7 +319,7 @@ TEST(DcNaxxramasTest, ToxicTunnelIsAPartyWideWalkGlideAndDrop)
 
     // On-mesh walk legs, then exactly one glide and one drop.
     size_t const n = ev->steps.size();
-    for (size_t i = 0; i + 2 < n; ++i)
+    for (size_t i = 1; i + 2 < n; ++i)
         EXPECT_EQ(ev->steps[i].kind, EventStepKind::MoveTo) << "step " << i;
     EventStep const& lip = ev->steps[n - 3];
     EventStep const& glide = ev->steps[n - 2];
@@ -336,7 +341,7 @@ TEST(DcNaxxramasTest, ToxicTunnelIsAPartyWideWalkGlideAndDrop)
     EXPECT_LT(std::hypot(drop.x - 3283.09f, drop.y + 3156.96f), 45.0f) << "lands in Gluth's room";
 
     // Each walk leg is short enough to keep the path on the walkway.
-    for (size_t i = 1; i + 2 < n; ++i)
+    for (size_t i = 2; i + 2 < n; ++i)
         EXPECT_LT((End(ev->steps[i]) - End(ev->steps[i - 1])).length(), 125.0f) << "leg " << i;
 
     // The last walk leg is the pipe itself: every gas emitter sits on it.
@@ -997,8 +1002,8 @@ TEST(DcNaxxramasTest, ToxicTunnelResumesALateFollowerAlongTheWalk)
     uint32 const entranceGather = ev->chainGatherSteps[0];
     uint32 const entranceStep = entranceGather - 1;  // the MoveTo that ends at the entrance
 
-    // On the objective anchor: the whole walk.
-    EXPECT_LE(DcChainResume::StartStep(*ev, End(ev->steps[0]), 0).stepIndex, 1u);
+    // On the objective anchor: the whole walk (step 0 is the leader's wait).
+    EXPECT_LE(DcChainResume::StartStep(*ev, End(ev->steps[1]), 0).stepIndex, 2u);
 
     // Standing on the entrance: straight there, then the wait. Nothing behind it.
     DcChainResume::Start const atEntrance = DcChainResume::StartStep(*ev, End(ev->steps[entranceStep]), 0);
@@ -1007,7 +1012,7 @@ TEST(DcNaxxramasTest, ToxicTunnelResumesALateFollowerAlongTheWalk)
 
     // Halfway along every leg up to the entrance: that leg's end, never an
     // earlier step.
-    for (uint32 i = 1; i <= entranceStep; ++i)
+    for (uint32 i = 2; i <= entranceStep; ++i)
     {
         G3D::Vector3 const mid = (End(ev->steps[i - 1]) + End(ev->steps[i])) * 0.5f;
         EXPECT_EQ(DcChainResume::StartStep(*ev, mid, 0).stepIndex, i) << "leg " << i;
