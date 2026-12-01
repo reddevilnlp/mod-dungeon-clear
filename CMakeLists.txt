@@ -1061,3 +1061,7 @@ AC_ADD_CONFIG_FILE("${CMAKE_CURRENT_LIST_DIR}/conf/mod_dungeon_clear.conf.dist")
 #   (Naxxramas, map 533: the Four Horsemen, whose cast-spell credit hides them
 #    from BossSpawnIndex. One MakeBossWithBit row on bit 8 per tier: Baron
 #    Rivendare on 10/25-man, Highlord Mograine on Individual Progression's 40.)
+
+# New files added: Util/DcDeathLog.{h,cpp}
+#   (Naxxramas 40 diagnostics: one DungeonClear.log line per player death with
+#    the killer and the last hits. Switch: DungeonClear.DeathLog.)

@@ -29,12 +29,16 @@ class Unit;
 // with the final post-absorb amount and the victim's health not yet reduced. The
 // spell noted by the first is joined to the amount of the second when both come
 // from the same attacker in the same tick; otherwise the hit is logged with
-// spell "?". OnUnitDeath writes the line and forgets the victim.
+// spell "?". That is expected for damage no modifier hook sees: instakills,
+// damage shields, split/shared damage, and the second school of a dual-school
+// swing. OnUnitDeath writes the line (up to 10 hits of the last 6 s, newest
+// first) and forgets the victim. A Spirit of Redemption priest is logged when the
+// form starts: the core fires OnUnitDeath there, not when the form ends.
 //
-// Diagnostics only: nothing here changes behaviour. Gated on DungeonClear.Enable,
-// DungeonClear.DeathLog (conf, default 1, server-only) and a Naxx 40 map, checked
-// in that cheap order before any lock is taken — every other map pays one
-// IsPlayer() and one map-id compare per damage event.
+// Diagnostics only: nothing here changes behaviour. Checked before any lock, in
+// this order: victim is a player, map id 533, DungeonClear.Enable,
+// DungeonClear.DeathLog (conf, default 1, server-only), Naxx 40 difficulty —
+// every other map pays one IsPlayer() and one map-id compare per damage event.
 namespace DcDeathLog
 {
     void NoteSpell(Unit* victim, Unit* attacker, SpellInfo const* spellInfo);
