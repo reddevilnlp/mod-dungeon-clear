@@ -877,6 +877,7 @@ inline constexpr DcSettingDef kDcSettings[] =
     { "PathWallClearance",     DcType::Float,  3,   0,  10,  false },
     { "PathCenterMaxPush",     DcType::Float,  5,   0,  10,  false },
     { "PathCenterSmoothIters", DcType::Int,    2,   0,   8,  false },
+    { "DeathLog",              DcType::Bool,   1,   0,   1,  false },
 };
 
 inline constexpr std::size_t kDcSettingCount =
